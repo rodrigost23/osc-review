@@ -129,6 +129,34 @@ describe('App', () => {
     expect(row.className).toContain('skipped')
   })
 
+  it('folds the whole member list away and back, keeping the choices', async () => {
+    vi.stubGlobal(
+      'fetch',
+      async () => new Response(JSON.stringify(ROLE_CURRENT), { status: 200 }),
+    )
+    render(<App />)
+    dropOsc(ROLE_OSC)
+    await screen.findByText('platform_entry_only')
+
+    const fold = screen.getByRole('button', { name: /members: 3 → 3/ })
+    expect(fold.getAttribute('aria-expanded')).toBe('true')
+
+    // opt the role change out, then fold the list
+    const row = screen.getByText('platform_entry_only').closest('tr')!
+    fireEvent.click(row.querySelector('td.inc input') as HTMLInputElement)
+    fireEvent.click(fold)
+
+    expect(fold.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText('platform_entry_only')).toBeNull()
+    // the header still says what the relation does, and the upload still reflects the opt-out
+    expect(screen.getByRole('button', { name: /members: 3 → 3/ })).toBeTruthy()
+    expect(screen.getByText(/1 elements to upload/)).toBeTruthy()
+
+    fireEvent.click(fold)
+    const again = screen.getByText('platform_entry_only').closest('tr')!
+    expect((again.querySelector('td.inc input') as HTMLInputElement).checked).toBe(false)
+  })
+
   it('shows where a new node is', async () => {
     vi.stubGlobal(
       'fetch',

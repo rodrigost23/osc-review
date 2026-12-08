@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { skipMemberKey, skipMembersKey } from '../diff.ts'
 import type { ElementDiff, MemberDiff, MemberRow, Skips } from '../diff.ts'
 import type { FileNode } from '../model.ts'
@@ -87,6 +88,8 @@ function MemberCell({
 
 /** Full-width list of what happens to the members of one relation. */
 export function MembersSection({ d, m, site, skips, fileNodes, showAll, colSpan, onToggle }: Props) {
+  // the whole list can be folded away; the header with its summary stays
+  const [open, setOpen] = useState(true)
   const editable = d.action === 'modify' && !d.missing
   const masterKey = skipMembersKey(d.type, d.id)
   const masterSkipped = skips.has(masterKey)
@@ -116,10 +119,19 @@ export function MembersSection({ d, m, site, skips, fileNodes, showAll, colSpan,
     <tr className={`members-row${dimmed ? ' skipped' : ''}`}>
       <td colSpan={colSpan}>
         <div className="members-head">
-          <b>
-            members: {m.beforeCount} → {m.afterCount}
-            {parts.length > 0 && ` (${parts.join(', ')})`}
-          </b>
+          <button
+            type="button"
+            className="fold"
+            aria-expanded={open}
+            title={open ? 'collapse the member list' : 'expand the member list'}
+            onClick={() => setOpen(!open)}
+          >
+            <span aria-hidden="true">{open ? '▾' : '▸'}</span>{' '}
+            <b>
+              members: {m.beforeCount} → {m.afterCount}
+              {parts.length > 0 && ` (${parts.join(', ')})`}
+            </b>
+          </button>
           {editable && !m.same && (
             <label className="include-el">
               <input
@@ -132,6 +144,7 @@ export function MembersSection({ d, m, site, skips, fileNodes, showAll, colSpan,
             </label>
           )}
         </div>
+        {open && (
         <table className="member-table">
           <thead>
             <tr>
@@ -187,6 +200,7 @@ export function MembersSection({ d, m, site, skips, fileNodes, showAll, colSpan,
             })}
           </tbody>
         </table>
+        )}
       </td>
     </tr>
   )

@@ -223,6 +223,19 @@ td {
 .members-head .include-el {
   margin: 0;
 }
+/* the header is a button that folds the member list */
+.members-head .fold {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+}
+.members-head .fold:hover {
+  text-decoration: underline;
+}
 .member-table {
   width: auto;
   min-width: 55%;
