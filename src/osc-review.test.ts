@@ -5,6 +5,7 @@ import {
   diffTags,
   effectiveChange,
   skipElementKey,
+  skipMemberKey,
   skipMembersKey,
   skipTagKey,
   summarizeTags,
@@ -67,18 +68,54 @@ describe("diff", () => {
     ]);
   });
 
-  it("detects members added, removed and reordered", () => {
+  it("lines members up: same, added, removed", () => {
     const a = { type: "node", ref: 1, role: "" } as const;
     const b = { type: "node", ref: 2, role: "" } as const;
     expect(diffMembers([a, b], [a, b]).same).toBe(true);
-    expect(diffMembers([a, b], [b, a]).reordered).toBe(true);
-    const moved = diffMembers([a, b], [b, a]);
-    expect(moved.moves.map((m) => m.position)).toEqual([1, 2]);
-    expect(moved.beforeCount).toBe(2);
-    expect(diffMembers([a, b], [a, b]).moves).toEqual([]);
     const d = diffMembers([a], [a, b]);
-    expect(d.added).toEqual([b]);
     expect(d.same).toBe(false);
+    expect(d.rows.map((r) => r.kind)).toEqual(["same", "added"]);
+    expect(d.counts).toEqual({ added: 1, removed: 0, role: 0, moved: 0 });
+    expect(diffMembers([a, b], [a]).rows.map((r) => r.kind)).toEqual(["same", "removed"]);
+  });
+
+  it("a changed role is one change, not a removal plus an addition", () => {
+    const before = [
+      { type: "node", ref: 1, role: "platform_entry_only" },
+      { type: "way", ref: 9, role: "" },
+    ] as const;
+    const after = [
+      { type: "node", ref: 1, role: "platform" },
+      { type: "way", ref: 9, role: "" },
+    ] as const;
+    const d = diffMembers([...before], [...after]);
+    expect(d.rows.map((r) => r.kind)).toEqual(["role", "same"]);
+    expect(d.rows[0]).toMatchObject({
+      beforeRole: "platform_entry_only",
+      afterRole: "platform",
+      before: 1,
+      after: 1,
+    });
+    expect(d.counts.role).toBe(1);
+  });
+
+  it("a member that changes place is one move with both positions", () => {
+    const n = (ref: number) => ({ type: "node", ref, role: "platform" }) as const;
+    // 3 goes from the end to the start
+    const d = diffMembers([n(1), n(2), n(3)], [n(3), n(1), n(2)]);
+    expect(d.counts).toEqual({ added: 0, removed: 0, role: 0, moved: 1 });
+    const moved = d.rows.filter((r) => r.kind === "moved-in" || r.kind === "moved-out");
+    expect(moved.map((r) => r.kind)).toEqual(["moved-in", "moved-out"]);
+    expect(moved[0]).toMatchObject({ before: 3, after: 1 });
+    expect(moved[0]!.changeKey).toBe(moved[1]!.changeKey);
+  });
+
+  it("the same way twice in a route gets separate change keys", () => {
+    const w = { type: "way", ref: 5, role: "" } as const;
+    const x = { type: "way", ref: 6, role: "" } as const;
+    const d = diffMembers([x], [w, x, w]);
+    const keys = d.rows.filter((r) => r.kind === "added").map((r) => r.changeKey);
+    expect(keys).toEqual(["way/5/0", "way/5/1"]);
   });
 
   it("ignores the placeholder version and untouched tags", () => {
@@ -157,6 +194,66 @@ describe("effectiveChange (opt-outs)", () => {
     change.element.members = [];
     const eff = effectiveChange(change, cur, new Set([skipMembersKey("relation", 1)]))!;
     expect(eff.element.members).toEqual(cur.members);
+  });
+
+  describe("member changes opted out one by one", () => {
+    const stop = (ref: number, role: string) => ({ type: "node", ref, role }) as const;
+    const way = { type: "way", ref: 99, role: "" } as const;
+    // OSM: 1 is entry_only (set by hand), 2 is a plain platform, then a way
+    const osm = [stop(1, "platform_entry_only"), stop(2, "platform"), way];
+    const base: OsmElement = { ...current, members: [...osm] };
+    const mk = (members: OsmElement["members"]) => ({
+      action: "modify" as const,
+      file: "a.osc",
+      element: { ...base, members },
+    });
+    const key = (members: OsmElement["members"], kind: string, ref: number) =>
+      skipMemberKey(
+        "relation",
+        1,
+        diffMembers(osm, members).rows.find((r) => r.kind === kind && r.member.ref === ref)!
+          .changeKey!,
+      );
+
+    it("keeps the OSM role when only that change is skipped", () => {
+      // the file turns entry_only into platform and adds stop 3
+      const file = [stop(1, "platform"), stop(2, "platform"), stop(3, "platform"), way];
+      const eff = effectiveChange(mk(file), base, new Set([key(file, "role", 1)]))!;
+      expect(eff.element.members).toEqual([
+        stop(1, "platform_entry_only"),
+        stop(2, "platform"),
+        stop(3, "platform"),
+        way,
+      ]);
+    });
+
+    it("an added member that is skipped is left out, a removed one is kept", () => {
+      const file = [stop(1, "platform_entry_only"), stop(3, "platform"), way];
+      const skipAdd = effectiveChange(mk(file), base, new Set([key(file, "added", 3)]))!;
+      expect(skipAdd.element.members).toEqual([stop(1, "platform_entry_only"), way]);
+      const skipRemove = effectiveChange(mk(file), base, new Set([key(file, "removed", 2)]))!;
+      expect(skipRemove.element.members.map((m) => m.ref)).toEqual([1, 2, 3, 99]);
+    });
+
+    it("a skipped move puts the member back where OSM has it", () => {
+      const file = [stop(2, "platform"), stop(1, "platform_entry_only"), way];
+      const d = diffMembers(osm, file);
+      const move = d.rows.find((r) => r.kind === "moved-in")!;
+      const skipped = new Set([skipMemberKey("relation", 1, move.changeKey!)]);
+      expect(effectiveChange(mk(file), base, skipped)!.element.members).toEqual(osm);
+      // not skipped: the file's order goes up as it is
+      expect(effectiveChange(mk(file), base, new Set())!.element.members).toEqual(file);
+    });
+
+    it("skipping every change gives OSM's list back, and none gives the file's", () => {
+      const file = [stop(2, "platform"), stop(1, "platform"), stop(3, "platform"), way];
+      const d = diffMembers(osm, file);
+      const all = new Set(
+        d.rows.filter((r) => r.changeKey).map((r) => skipMemberKey("relation", 1, r.changeKey!)),
+      );
+      expect(effectiveChange(mk(file), base, all)!.element.members).toEqual(osm);
+      expect(effectiveChange(mk(file), base, new Set())!.element.members).toEqual(file);
+    });
   });
 
   it("a skipped element is dropped, and an element with nothing left is unchanged", () => {

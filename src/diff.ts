@@ -8,16 +8,43 @@ export interface TagChange {
   after?: string;
 }
 
+/**
+ * One line of the aligned member list. A member is identified by its type and
+ * id (the `ref` attribute of `<member>`, not the `ref=*` tag); the role is
+ * compared separately, so entry_only -> platform is one "role" line, not a
+ * removal plus an addition.
+ */
+export type MemberRowKind = "same" | "role" | "added" | "removed" | "moved-out" | "moved-in";
+
+export interface MemberRow {
+  kind: MemberRowKind;
+  /** the file's member, or OSM's for removed / moved-out rows */
+  member: Member;
+  /** roles on each side, when the member exists there */
+  beforeRole?: string;
+  afterRole?: string;
+  /** 1-based positions in the OSM list and in the file's list */
+  before?: number;
+  after?: number;
+  /** identifies this change inside its relation (absent for "same"); both halves of a move share it */
+  changeKey?: string;
+  /** internal: links the two halves of a move */
+  pairId?: number;
+}
+
 export interface MemberDiff {
-  added: Member[];
-  removed: Member[];
-  reordered: boolean;
+  rows: MemberRow[];
   same: boolean;
   /** number of members in the OSM version and in the file */
   beforeCount: number;
   afterCount: number;
-  /** positions whose member differs (1-based), when the members are the same set */
-  moves: { position: number; before: Member; after: Member }[];
+  /** changes by kind (a move counts once) */
+  counts: { added: number; removed: number; role: number; moved: number };
+}
+
+export interface Coords {
+  lat: number;
+  lon: number;
 }
 
 export interface ElementDiff {
@@ -37,12 +64,20 @@ export interface ElementDiff {
   /** tags that are identical in OSM and in the file */
   sameTags: { key: string; value: string }[];
   members?: MemberDiff;
+  /** nodes: where the file puts it, and where OSM has it when that differs */
+  coords?: Coords;
+  beforeCoords?: Coords;
   geometryChanged: boolean;
   /** true when uploading this element would change something */
   changed: boolean;
 }
 
-const memberKey = (m: Member): string => `${m.type}/${m.ref}/${m.role}`;
+const memberId = (m: Member): string => `${m.type}/${m.ref}`;
+
+const coordsOf = (el: OsmElement): Coords | undefined =>
+  el.type === "node" && el.lat !== undefined && el.lon !== undefined
+    ? { lat: el.lat, lon: el.lon }
+    : undefined;
 
 /** A short description of what an element is, from its most telling tags. */
 function kindOf(el: OsmElement): string {
@@ -72,51 +107,168 @@ export function diffTags(
   return out;
 }
 
-export function diffMembers(before: Member[], after: Member[]): MemberDiff {
-  const counts = new Map<string, number>();
-  for (const m of before) counts.set(memberKey(m), (counts.get(memberKey(m)) ?? 0) + 1);
+/** Longest common subsequence of the two member lists by type+id: [indexInBefore, indexInAfter][]. */
+function alignMembers(before: Member[], after: Member[]): [number, number][] {
+  const b = before.map(memberId);
+  const a = after.map(memberId);
 
-  const added: Member[] = [];
-  for (const m of after) {
-    const k = memberKey(m);
-    const n = counts.get(k) ?? 0;
-    if (n > 0) counts.set(k, n - 1);
-    else added.push(m);
+  // identical head and tail need no table
+  let start = 0;
+  while (start < b.length && start < a.length && b[start] === a[start]) start++;
+  let endB = b.length;
+  let endA = a.length;
+  while (endB > start && endA > start && b[endB - 1] === a[endA - 1]) {
+    endB--;
+    endA--;
   }
 
-  const removed: Member[] = [];
-  const left = new Map(counts);
-  for (const m of before) {
-    const k = memberKey(m);
-    const n = left.get(k) ?? 0;
-    if (n > 0) {
-      removed.push(m);
-      left.set(k, n - 1);
+  const pairs: [number, number][] = [];
+  for (let i = 0; i < start; i++) pairs.push([i, i]);
+
+  const n = endB - start;
+  const m = endA - start;
+  if (n > 0 && m > 0) {
+    const w = m + 1;
+    const dp = new Uint32Array((n + 1) * w);
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) {
+        dp[i * w + j] =
+          b[start + i] === a[start + j]
+            ? dp[(i + 1) * w + j + 1]! + 1
+            : Math.max(dp[(i + 1) * w + j]!, dp[i * w + j + 1]!);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < n && j < m) {
+      if (b[start + i] === a[start + j]) {
+        pairs.push([start + i, start + j]);
+        i++;
+        j++;
+      } else if (dp[(i + 1) * w + j]! >= dp[i * w + j + 1]!) i++;
+      else j++;
     }
   }
 
-  const sameSet = added.length === 0 && removed.length === 0;
-  const sameOrder =
-    before.length === after.length &&
-    before.every((m, i) => after[i] !== undefined && memberKey(m) === memberKey(after[i]!));
-  const moves: MemberDiff["moves"] = [];
-  if (sameSet && !sameOrder) {
-    before.forEach((m, i) => {
-      const a = after[i];
-      if (a && memberKey(m) !== memberKey(a)) {
-        moves.push({ position: i + 1, before: m, after: a });
-      }
-    });
+  for (let k = 0; k < b.length - endB; k++) pairs.push([endB + k, endA + k]);
+  return pairs;
+}
+
+/**
+ * Align the OSM member list with the file's, line by line: unchanged, role
+ * changed, added, removed, or moved (a member that is removed in one place and
+ * added in another).
+ */
+export function diffMembers(before: Member[], after: Member[]): MemberDiff {
+  const rows: MemberRow[] = [];
+  let bi = 0;
+  let aj = 0;
+  const sentinel: [number, number] = [before.length, after.length];
+  for (const [i, j] of [...alignMembers(before, after), sentinel]) {
+    for (; bi < i; bi++) {
+      const member = before[bi]!;
+      rows.push({ kind: "removed", member, beforeRole: member.role, before: bi + 1 });
+    }
+    for (; aj < j; aj++) {
+      const member = after[aj]!;
+      rows.push({ kind: "added", member, afterRole: member.role, after: aj + 1 });
+    }
+    if (i < before.length) {
+      const bm = before[i]!;
+      const am = after[j]!;
+      rows.push({
+        kind: bm.role === am.role ? "same" : "role",
+        member: am,
+        beforeRole: bm.role,
+        afterRole: am.role,
+        before: i + 1,
+        after: j + 1,
+      });
+      bi = i + 1;
+      aj = j + 1;
+    }
   }
+
+  // a member removed here and added there is one move, not two changes
+  const removedById = new Map<string, MemberRow[]>();
+  for (const r of rows) {
+    if (r.kind !== "removed") continue;
+    const list = removedById.get(memberId(r.member)) ?? [];
+    list.push(r);
+    removedById.set(memberId(r.member), list);
+  }
+  let pairs = 0;
+  for (const r of rows) {
+    if (r.kind !== "added") continue;
+    const out = removedById.get(memberId(r.member))?.shift();
+    if (!out) continue;
+    out.kind = "moved-out";
+    r.kind = "moved-in";
+    out.pairId = r.pairId = pairs++;
+    r.beforeRole = out.beforeRole;
+    r.before = out.before;
+    out.afterRole = r.afterRole;
+    out.after = r.after;
+  }
+
+  // names for the changes: type/id plus a counter, so a way that appears twice
+  // in a route does not collide with itself
+  const seen = new Map<string, number>();
+  const pairKeys = new Map<number, string>();
+  const counts = { added: 0, removed: 0, role: 0, moved: 0 };
+  for (const r of rows) {
+    if (r.kind === "same") continue;
+    if (r.pairId !== undefined && pairKeys.has(r.pairId)) {
+      r.changeKey = pairKeys.get(r.pairId);
+      continue;
+    }
+    const id = memberId(r.member);
+    const n = seen.get(id) ?? 0;
+    seen.set(id, n + 1);
+    r.changeKey = `${id}/${n}`;
+    if (r.pairId !== undefined) pairKeys.set(r.pairId, r.changeKey);
+    if (r.kind === "added") counts.added++;
+    else if (r.kind === "removed") counts.removed++;
+    else if (r.kind === "role") counts.role++;
+    else counts.moved++;
+  }
+
   return {
-    added,
-    removed,
-    reordered: sameSet && !sameOrder,
-    same: sameSet && sameOrder,
+    rows,
+    same: rows.every((r) => r.kind === "same"),
     beforeCount: before.length,
     afterCount: after.length,
-    moves,
+    counts,
   };
+}
+
+/**
+ * The member list that results from the file's changes, minus the ones the
+ * user opted out of. With nothing skipped it is the file's list; with
+ * everything skipped it is OSM's.
+ */
+export function applyMemberSkips(diff: MemberDiff, isSkipped: (changeKey: string) => boolean): Member[] {
+  const out: Member[] = [];
+  for (const r of diff.rows) {
+    const skipped = r.changeKey !== undefined && isSkipped(r.changeKey);
+    switch (r.kind) {
+      case "same":
+        out.push(r.member);
+        break;
+      case "role":
+        out.push({ ...r.member, role: (skipped ? r.beforeRole : r.afterRole) ?? "" });
+        break;
+      case "added":
+      case "moved-in":
+        if (!skipped) out.push(r.member);
+        break;
+      case "removed":
+      case "moved-out":
+        if (skipped) out.push(r.member);
+        break;
+    }
+  }
+  return out;
 }
 
 function sameArray<T>(a: T[], b: T[]): boolean {
@@ -143,6 +295,8 @@ export function diffElement(change: Change, current?: OsmElement): ElementDiff {
       missing: false,
       tags: diffTags({}, el.tags),
       sameTags: [],
+      members: el.type === "relation" ? diffMembers([], el.members) : undefined,
+      coords: coordsOf(el),
       geometryChanged: false,
       changed: true,
     };
@@ -189,6 +343,8 @@ export function diffElement(change: Change, current?: OsmElement): ElementDiff {
     tags,
     sameTags,
     members,
+    coords: coordsOf(el),
+    beforeCoords: geometryChanged ? coordsOf(current) : undefined,
     geometryChanged,
     changed: tags.length > 0 || (members ? !members.same : false) || geometryChanged,
   };
@@ -204,15 +360,18 @@ export const skipElementKey = (type: ElementType, id: number): string => `${type
 /** Keep the OSM value of one tag on one element. */
 export const skipTagKey = (type: ElementType, id: number, tag: string): string =>
   `${type}/${id}#tag:${tag}`;
-/** Keep the OSM members of one relation. */
+/** Keep the OSM members of one relation (all member changes at once). */
 export const skipMembersKey = (type: ElementType, id: number): string =>
   `${type}/${id}#members`;
+/** Skip one member change of a relation; `changeKey` comes from MemberRow. */
+export const skipMemberKey = (type: ElementType, id: number, changeKey: string): string =>
+  `${type}/${id}#m:${changeKey}`;
 
 /**
  * The change that would really be uploaded once the user's opt-outs are
  * applied: skipped tags go back to the value OSM has now (or stay absent), and
  * skipped members keep the current member list. Null when the whole element
- * is skipped.
+ * is skipped. Member changes can be skipped one by one or all together.
  */
 export function effectiveChange(
   change: Change,
@@ -229,7 +388,15 @@ export function effectiveChange(
     if (t.before === undefined) delete tags[t.key];
     else tags[t.key] = t.before;
   }
-  const members = skips.has(skipMembersKey(el.type, el.id)) ? current.members : el.members;
+  let members = el.members;
+  if (skips.has(skipMembersKey(el.type, el.id))) {
+    members = current.members;
+  } else if (el.type === "relation") {
+    const d = diffMembers(current.members, el.members);
+    if (!d.same) {
+      members = applyMemberSkips(d, (k) => skips.has(skipMemberKey(el.type, el.id, k)));
+    }
+  }
   return { ...change, element: { ...el, tags, members } };
 }
 

@@ -6,7 +6,7 @@ import { Summary } from './components/Summary.tsx'
 import { UploadPanel } from './components/UploadPanel.tsx'
 import { diffElement } from './diff.ts'
 import type { ElementDiff } from './diff.ts'
-import { initialFilters, visibleDiffs } from './model.ts'
+import { buildFileNodes, initialFilters, visibleDiffs } from './model.ts'
 import type { Filters as FilterState, LoadedFile } from './model.ts'
 import { INSTANCES, fetchCurrent } from './osmApi.ts'
 import type { Instance } from './osmApi.ts'
@@ -114,6 +114,7 @@ export default function App() {
   }, [])
 
   const visible = useMemo(() => visibleDiffs(diffs, filters), [diffs, filters])
+  const fileNodes = useMemo(() => buildFileNodes(files), [files])
   const hasDiff = diffs.length > 0
 
   return (
@@ -143,6 +144,7 @@ export default function App() {
           filters={filters}
           site={instance.site}
           skips={skips}
+          fileNodes={fileNodes}
           onToggle={toggleSkip}
         />
       )}

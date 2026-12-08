@@ -27,10 +27,46 @@ const CURRENT = {
   ],
 }
 
-function dropOsc() {
+function dropOsc(xml = OSC) {
   const input = document.querySelector('input[type="file"]') as HTMLInputElement
-  const file = new File([OSC], 'a.osc', { type: 'text/xml' })
+  const file = new File([xml], 'a.osc', { type: 'text/xml' })
   fireEvent.change(input, { target: { files: [file] } })
+}
+
+// The file turns a hand-set platform_entry_only into a plain platform, moves
+// nothing and changes no tag
+const ROLE_OSC = `<?xml version='1.0' encoding='UTF-8'?>
+<osmChange version='0.6' generator='gtfstoosm'>
+<modify>
+<relation id="1" version="1">
+<member type="node" ref="10" role="platform"></member>
+<member type="node" ref="11" role="platform"></member>
+<member type="way" ref="20" role=""></member>
+<tag k="colour" v="#E31919"></tag>
+<tag k="interval" v="10"></tag>
+<tag k="ref" v="2307"></tag>
+<tag k="type" v="route"></tag>
+</relation>
+</modify>
+<create>
+<node id="-7" version="1" lat="-22.925914" lon="-43.248959"><tag k="name" v="Ernesto de Souza"></tag></node>
+</create>
+</osmChange>`
+
+const ROLE_CURRENT = {
+  elements: [
+    {
+      type: 'relation',
+      id: 1,
+      version: 9,
+      tags: { colour: '#E31919', interval: '10', ref: '2307', type: 'route' },
+      members: [
+        { type: 'node', ref: 10, role: 'platform_entry_only' },
+        { type: 'node', ref: 11, role: 'platform' },
+        { type: 'way', ref: 20, role: '' },
+      ],
+    },
+  ],
 }
 
 beforeEach(() => {
@@ -66,6 +102,42 @@ describe('App', () => {
 
     await waitFor(() => expect(colourRow.className).toContain('skipped'))
     expect(screen.getByText(/1 elements to upload/)).toBeTruthy() // still the interval change
+  })
+
+  it('shows a role change as one line and lets you keep the OSM role', async () => {
+    vi.stubGlobal(
+      'fetch',
+      async () => new Response(JSON.stringify(ROLE_CURRENT), { status: 200 }),
+    )
+    render(<App />)
+    dropOsc(ROLE_OSC)
+
+    const before = await screen.findByText('platform_entry_only')
+    const row = before.closest('tr')!
+    expect(row.className).toContain('m-role') // one line, not a removal + an addition
+    expect(row.textContent).toContain('platform') // the new role, on the same line
+    expect(screen.getByText(/2 unchanged members/)).toBeTruthy() // node 11 and the way, collapsed
+    // the relation and the new node
+    expect(screen.getByText(/2 elements to upload/)).toBeTruthy()
+
+    const box = row.querySelector('td.inc input') as HTMLInputElement
+    expect(box.checked).toBe(true)
+    fireEvent.click(box)
+
+    // nothing else differs in the relation, so only the new node is left
+    await waitFor(() => expect(screen.getByText(/1 elements to upload/)).toBeTruthy())
+    expect(row.className).toContain('skipped')
+  })
+
+  it('shows where a new node is', async () => {
+    vi.stubGlobal(
+      'fetch',
+      async () => new Response(JSON.stringify(ROLE_CURRENT), { status: 200 }),
+    )
+    render(<App />)
+    dropOsc(ROLE_OSC)
+
+    expect(await screen.findByText('-22.925914, -43.248959')).toBeTruthy()
   })
 
   it('leaving the whole element out leaves nothing to upload', async () => {

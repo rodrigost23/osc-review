@@ -1,6 +1,8 @@
+import { useMemo } from 'react'
 import { skipTagKey } from '../diff.ts'
 import type { ElementDiff, TagChangeKind } from '../diff.ts'
-import type { Filters as FilterState } from '../model.ts'
+import { memberChangeKeys } from '../model.ts'
+import type { Filters as FilterState, MemberBulkKind } from '../model.ts'
 
 interface Props {
   filters: FilterState
@@ -17,6 +19,13 @@ const KINDS: [TagChangeKind, string][] = [
   ['removed', 'removed'],
 ]
 
+const MEMBER_KINDS: [MemberBulkKind, string][] = [
+  ['role', 'role changes'],
+  ['moved', 'moved members'],
+  ['added', 'added members'],
+  ['removed', 'removed members'],
+]
+
 export function Filters({ filters, onChange, visible, onSkipMany }: Props) {
   const set = (patch: Partial<FilterState>) => onChange({ ...filters, ...patch })
 
@@ -27,6 +36,7 @@ export function Filters({ filters, onChange, visible, onSkipMany }: Props) {
       )
     : []
   const targetKeys = targets.map((d) => skipTagKey(d.type, d.id, filters.key))
+  const memberKeys = useMemo(() => memberChangeKeys(visible), [visible])
 
   return (
     <section className="panel filters">
@@ -56,6 +66,14 @@ export function Filters({ filters, onChange, visible, onSkipMany }: Props) {
         />{' '}
         show all tags (including unchanged)
       </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={filters.showAllMembers}
+          onChange={(e) => set({ showAllMembers: e.target.checked })}
+        />{' '}
+        show all members (including unchanged)
+      </label>
       <input
         type="search"
         placeholder="search by ref, name or id"
@@ -73,6 +91,13 @@ export function Filters({ filters, onChange, visible, onSkipMany }: Props) {
           </button>
         </span>
       )}
+      {MEMBER_KINDS.filter(([kind]) => memberKeys[kind].length > 0).map(([kind, label]) => (
+        <span className="bulk" key={kind}>
+          <b>{memberKeys[kind].length} {label}:</b>
+          <button onClick={() => onSkipMany(memberKeys[kind], true)}>Keep OSM's</button>
+          <button onClick={() => onSkipMany(memberKeys[kind], false)}>Upload</button>
+        </span>
+      ))}
     </section>
   )
 }

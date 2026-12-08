@@ -20,10 +20,19 @@ same elements from the same page.
 Every change can be opted out before uploading, so that a specific element keeps what OSM has:
 
 - the checkbox next to a tag change keeps OSM's value of that tag on that element only;
-- "upload the member changes" (inside the members block) keeps the current member list;
+- each line of a relation's members section has its own checkbox: a role change (for example
+  `platform_entry_only` → `platform`), an added or removed member, or a move can be kept as OSM
+  has it without touching the other members;
+- "upload the member changes" in that section's header keeps the whole current member list;
 - "upload this element" leaves the whole element out;
 - with a tag selected in the summary, the buttons in the filter bar apply that tag to every
-  element currently shown ("Keep OSM's colour on all N shown").
+  element currently shown ("Keep OSM's colour on all N shown"); the same bar has one pair of
+  buttons per kind of member change (role changes, moves, added, removed).
+
+Members are matched by type and id (the `ref` attribute of `<member>`), ignoring the role, so a
+changed role is one line and a member that changes place is one move. Only changed members are
+listed; "show all members" lists the rest. Nodes created by the file show their coordinates (a map
+preview of new nodes would be a good future addition).
 
 Opted-out rows are dimmed and struck through, and the upload count and the XML sent reflect them.
 

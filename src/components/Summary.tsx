@@ -13,14 +13,22 @@ export function Summary({ diffs, selectedKey, onSelectKey }: Props) {
   if (!diffs.length) return null
 
   const changed = diffs.filter((d) => d.changed)
-  const memberChanged = changed.filter((d) => d.members && !d.members.same).length
+  const memberChanged = changed.filter((d) => d.members && !d.members.same)
+  const memberCounts = { role: 0, moved: 0, added: 0, removed: 0 }
+  for (const d of memberChanged) {
+    for (const k of Object.keys(memberCounts) as (keyof typeof memberCounts)[]) {
+      memberCounts[k] += d.members?.counts[k] ?? 0
+    }
+  }
   const missing = changed.filter((d) => d.missing).length
 
   return (
     <section className="panel">
       <p>
         {diffs.length} elements in the files; <b>{changed.length} with a real change</b> (
-        {diffs.length - changed.length} already match OSM). Members changed: {memberChanged}.{' '}
+        {diffs.length - changed.length} already match OSM). Members changed in{' '}
+        {memberChanged.length} elements ({memberCounts.role} role changes, {memberCounts.moved}{' '}
+        moved, {memberCounts.added} added, {memberCounts.removed} removed).{' '}
         {missing > 0 && <b className="bad">Not found in OSM: {missing}. </b>}
       </p>
       <p className="hint">Click a tag to filter the table by it.</p>

@@ -1,9 +1,12 @@
 import { memo } from 'react'
-import { skipElementKey, skipMembersKey, skipTagKey } from '../diff.ts'
-import type { ElementDiff, Skips, TagChangeKind } from '../diff.ts'
-import type { Filters } from '../model.ts'
+import { skipElementKey, skipMemberKey, skipMembersKey, skipTagKey } from '../diff.ts'
+import type { Coords, ElementDiff, Skips, TagChangeKind } from '../diff.ts'
+import type { FileNode, Filters } from '../model.ts'
 import { visibleDiffs } from '../model.ts'
-import { MemberBlock } from './MemberBlock.tsx'
+import { MembersSection } from './MembersSection.tsx'
+
+/** Columns of the table: element, up, tag, marker, before, after. */
+const COLUMNS = 6
 
 type RowKind = TagChangeKind | 'same'
 interface RowTag {
@@ -30,7 +33,26 @@ function skipSignature(d: ElementDiff, skips: Skips): string {
   for (const t of d.tags) {
     if (skips.has(skipTagKey(d.type, d.id, t.key))) parts.push(`t:${t.key}`)
   }
+  for (const r of d.members?.rows ?? []) {
+    if (r.changeKey && skips.has(skipMemberKey(d.type, d.id, r.changeKey))) {
+      parts.push(`m:${r.changeKey}`)
+    }
+  }
   return parts.join('|')
+}
+
+const coordsText = (c: Coords) => `${c.lat.toFixed(6)}, ${c.lon.toFixed(6)}`
+
+function CoordsLink({ c, site }: { c: Coords; site: string }) {
+  return (
+    <a
+      href={`${site}/?mlat=${c.lat}&mlon=${c.lon}#map=19/${c.lat}/${c.lon}`}
+      target="_blank"
+      rel="noreferrer"
+    >
+      {coordsText(c)}
+    </a>
+  )
 }
 
 interface RowsProps {
@@ -38,6 +60,8 @@ interface RowsProps {
   filterKey: string
   kinds: Filters['kinds']
   showAllTags: boolean
+  showAllMembers: boolean
+  fileNodes: Map<string, FileNode>
   site: string
   skips: Skips
   onToggle: Toggle
@@ -47,14 +71,12 @@ function ElementCell({
   d,
   site,
   skipped,
-  skips,
   onToggle,
   rowSpan,
 }: {
   d: ElementDiff
   site: string
   skipped: boolean
-  skips: Skips
   onToggle: Toggle
   rowSpan: number
 }) {
@@ -83,13 +105,23 @@ function ElementCell({
       {d.action !== 'modify' && <span className="badge">{d.action}</span>}
       {d.missing && <span className="badge bad">not in OSM</span>}
       {d.members && (
-        <MemberBlock
-          d={d}
-          m={d.members}
-          site={site}
-          skipped={skips.has(skipMembersKey(d.type, d.id))}
-          onToggle={onToggle}
-        />
+        <div className={`members ${d.members.same || d.action === 'create' ? 'same' : 'changed'}`}>
+          {d.action === 'create'
+            ? `members: ${d.members.afterCount} (new)`
+            : d.members.same
+              ? `members: ${d.members.afterCount}, unchanged ✓`
+              : `members: ${d.members.beforeCount} → ${d.members.afterCount}, changes below ↓`}
+        </div>
+      )}
+      {d.coords && (
+        <div className="coords">
+          {d.beforeCoords && (
+            <>
+              <CoordsLink c={d.beforeCoords} site={site} /> →{' '}
+            </>
+          )}
+          <CoordsLink c={d.coords} site={site} />
+        </div>
       )}
       {d.geometryChanged && <span className="badge warn">geometry</span>}
     </td>
@@ -97,7 +129,17 @@ function ElementCell({
 }
 
 const ElementRows = memo(
-  function ElementRows({ d, filterKey, kinds, showAllTags, site, skips, onToggle }: RowsProps) {
+  function ElementRows({
+    d,
+    filterKey,
+    kinds,
+    showAllTags,
+    showAllMembers,
+    fileNodes,
+    site,
+    skips,
+    onToggle,
+  }: RowsProps) {
     const changes: RowTag[] = d.tags.filter((t) => (!filterKey || t.key === filterKey) && kinds[t.kind])
     const same: RowTag[] = showAllTags
       ? d.sameTags
@@ -111,21 +153,35 @@ const ElementRows = memo(
         d={d}
         site={site}
         skipped={elementSkipped}
-        skips={skips}
         onToggle={onToggle}
         rowSpan={span}
       />
     )
+    // changed members get their own full-width section under the tags
+    const membersRow =
+      d.members && (!d.members.same || showAllMembers) ? (
+        <MembersSection
+          d={d}
+          m={d.members}
+          site={site}
+          skips={skips}
+          fileNodes={fileNodes}
+          showAll={showAllMembers}
+          colSpan={COLUMNS}
+          onToggle={onToggle}
+        />
+      ) : null
 
     if (!tags.length) {
       return (
         <tbody>
           <tr className="group-start">
             {cell(1)}
-            <td colSpan={5} className="hint">
+            <td colSpan={COLUMNS - 1} className="hint">
               no tag changes
             </td>
           </tr>
+          {membersRow}
         </tbody>
       )
     }
@@ -159,6 +215,7 @@ const ElementRows = memo(
             </tr>
           )
         })}
+        {membersRow}
       </tbody>
     )
   },
@@ -167,6 +224,8 @@ const ElementRows = memo(
     prev.filterKey === next.filterKey &&
     prev.kinds === next.kinds &&
     prev.showAllTags === next.showAllTags &&
+    prev.showAllMembers === next.showAllMembers &&
+    prev.fileNodes === next.fileNodes &&
     prev.site === next.site &&
     prev.onToggle === next.onToggle &&
     skipSignature(prev.d, prev.skips) === skipSignature(next.d, next.skips),
@@ -177,10 +236,11 @@ interface Props {
   filters: Filters
   site: string
   skips: Skips
+  fileNodes: Map<string, FileNode>
   onToggle: Toggle
 }
 
-export function DiffTable({ diffs, filters, site, skips, onToggle }: Props) {
+export function DiffTable({ diffs, filters, site, skips, fileNodes, onToggle }: Props) {
   const shown = visibleDiffs(diffs, filters)
   return (
     <div>
@@ -203,6 +263,8 @@ export function DiffTable({ diffs, filters, site, skips, onToggle }: Props) {
             filterKey={filters.key}
             kinds={filters.kinds}
             showAllTags={filters.showAllTags}
+            showAllMembers={filters.showAllMembers}
+            fileNodes={fileNodes}
             site={site}
             skips={skips}
             onToggle={onToggle}

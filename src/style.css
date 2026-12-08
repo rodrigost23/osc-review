@@ -204,6 +204,91 @@ td {
   font-family: monospace;
   font-size: 0.8rem;
 }
+.coords {
+  margin-top: 0.2rem;
+  font-family: monospace;
+  font-size: 0.8rem;
+}
+/* members: full-width section under the tags of a relation */
+.diff tr.members-row > td {
+  background: var(--panel);
+  border-bottom: 3px solid var(--fg);
+}
+.members-head {
+  display: flex;
+  gap: 1rem;
+  align-items: baseline;
+  margin-bottom: 0.3rem;
+}
+.members-head .include-el {
+  margin: 0;
+}
+.member-table {
+  width: auto;
+  min-width: 55%;
+  background: var(--bg);
+}
+.member-table th {
+  font-size: 0.8rem;
+  font-weight: normal;
+  color: var(--muted);
+}
+.member-table .pos {
+  font-family: monospace;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.member-table .k {
+  text-align: center;
+  font-weight: bold;
+}
+.member-table .before,
+.member-table .after {
+  font-family: monospace;
+}
+.member-table tr.m-same td {
+  color: var(--muted);
+}
+.member-table tr.m-added .k {
+  color: var(--add-fg);
+}
+.member-table tr.m-added .member,
+.member-table tr.m-added .after {
+  background: var(--add);
+}
+.member-table tr.m-removed .k {
+  color: var(--del-fg);
+}
+.member-table tr.m-removed .member,
+.member-table tr.m-removed .before {
+  background: var(--del);
+}
+/* role changed: amber before, blue after, like a changed tag */
+.member-table tr.m-role .k {
+  color: var(--mod-fg);
+}
+.member-table tr.m-role .before {
+  background: var(--chg);
+}
+.member-table tr.m-role .after {
+  background: var(--mod);
+}
+.member-table tr.m-moved .k {
+  color: var(--mod-fg);
+}
+.member-table tr.m-moved .member {
+  background: var(--chg);
+}
+.member-table tr.skipped td:not(.inc) {
+  opacity: 0.45;
+}
+.member-table tr.skipped .after,
+.member-table tr.skipped .member {
+  text-decoration: line-through;
+}
+.diff tr.members-row.skipped > td > .members-head {
+  opacity: 0.6;
+}
 .badge {
   display: inline-block;
   margin: 0.15rem 0.25rem 0 0;
