@@ -1,6 +1,13 @@
 import "./style.css";
 import type { ElementDiff, MemberDiff, TagChangeKind } from "./diff";
-import { diffElement, summarizeTags } from "./diff";
+import {
+  diffElement,
+  effectiveChange,
+  skipElementKey,
+  skipMembersKey,
+  skipTagKey,
+  summarizeTags,
+} from "./diff";
 import { INSTANCES, fetchCurrent } from "./osmApi";
 import type { Instance } from "./osmApi";
 import { parseOsc } from "./parseOsc";
@@ -53,6 +60,8 @@ interface State {
     showUnchanged: boolean;
     showAllTags: boolean;
   };
+  /** things the user chose NOT to upload (see diff.ts) */
+  skips: Set<string>;
   comment: string;
   source: string;
   logLines: string[];
@@ -72,11 +81,33 @@ const state: State = {
     showUnchanged: false,
     showAllTags: false,
   },
+  skips: new Set(),
   comment: localStorage.getItem("osc-review:comment") ?? "",
   source: localStorage.getItem("osc-review:source") ?? "",
   logLines: [],
   busy: false,
 };
+
+function toggleSkip(key: string, skip: boolean): void {
+  if (skip) state.skips.add(key);
+  else state.skips.delete(key);
+  render();
+}
+
+/** What would be uploaded from one file after the user's opt-outs. */
+function changesToUpload(fileName: string): Change[] {
+  const file = state.files.find((f) => f.name === fileName);
+  if (!file) return [];
+  const out: Change[] = [];
+  for (const c of file.changes) {
+    const cur = state.current.get(elementKey(c.element.type, c.element.id));
+    const eff = effectiveChange(c, cur, state.skips);
+    if (!eff) continue;
+    const d = diffElement(eff, cur);
+    if (d.changed && !d.missing) out.push(eff);
+  }
+  return out;
+}
 
 const instance = (): Instance => INSTANCES[state.instanceKey] ?? INSTANCES["production"]!;
 const clientIdKey = (): string => `osc-review:clientId:${instance().site}`;
@@ -90,7 +121,6 @@ const BUILT_IN_CLIENT_ID: Record<string, string | undefined> = {
 const builtInClientId = (): string => BUILT_IN_CLIENT_ID[state.instanceKey]?.trim() ?? "";
 const clientIdValue = (): string =>
   builtInClientId() || localStorage.getItem(clientIdKey())?.trim() || "";
-const diffKey = (d: { type: string; id: number }): string => `${d.type}/${d.id}`;
 
 /* ---------- loading files ---------- */
 
@@ -322,6 +352,28 @@ function renderFilters(): HTMLElement | null {
           `tag: ${f.key} ✕`,
         )
       : null,
+    f.key ? bulkTagButtons(f.key) : null,
+  );
+}
+
+/** With a tag filter on: opt that tag out (or back in) on every element shown. */
+function bulkTagButtons(tag: string): HTMLElement {
+  const targets = visibleDiffs().filter(
+    (d) => d.action === "modify" && !d.missing && d.tags.some((t) => t.key === tag),
+  );
+  const set = (skip: boolean): void => {
+    for (const d of targets) {
+      const k = skipTagKey(d.type, d.id, tag);
+      if (skip) state.skips.add(k);
+      else state.skips.delete(k);
+    }
+    render();
+  };
+  return h(
+    "span",
+    { class: "bulk" },
+    h("button", { onclick: () => set(true) }, `Keep OSM's "${tag}" on all ${targets.length} shown`),
+    h("button", { onclick: () => set(false) }, `Upload "${tag}" on all ${targets.length} shown`),
   );
 }
 
@@ -362,6 +414,19 @@ function memberBlock(d: ElementDiff, m: MemberDiff): HTMLElement {
   if (d.action === "create") {
     return h("div", { class: "members same" }, `members: ${m.afterCount} (new)`);
   }
+  const membersKey = skipMembersKey(d.type, d.id);
+  const membersSkipped = state.skips.has(membersKey);
+  const includeMembers = (): HTMLElement =>
+    h(
+      "label",
+      { class: "include-el" },
+      h("input", {
+        type: "checkbox",
+        checked: !membersSkipped,
+        onchange: (e: Event) => toggleSkip(membersKey, !(e.target as HTMLInputElement).checked),
+      }),
+      membersSkipped ? " keep the members OSM has" : " upload the member changes",
+    );
   if (m.same) {
     return h(
       "div",
@@ -379,12 +444,13 @@ function memberBlock(d: ElementDiff, m: MemberDiff): HTMLElement {
 
   return h(
     "details",
-    { class: "members changed" },
+    { class: `members changed${membersSkipped ? " skipped" : ""}` },
     h(
       "summary",
       {},
       `members: ${m.beforeCount} → ${m.afterCount} (${parts.join(", ")})`,
     ),
+    includeMembers(),
     section("Added", m.added.map(memberLabel)),
     section("Removed", m.removed.map(memberLabel)),
     section(
@@ -413,9 +479,22 @@ function elementCell(d: ElementDiff): HTMLTableCellElement {
   if (d.missing) badges.push(h("span", { class: "badge bad" }, "not in OSM"));
   if (m) badges.push(memberBlock(d, m));
   if (d.geometryChanged) badges.push(h("span", { class: "badge warn" }, "geometry"));
+  const elementSkipped = state.skips.has(skipElementKey(d.type, d.id));
+  const includeElement = h(
+    "label",
+    { class: "include-el" },
+    h("input", {
+      type: "checkbox",
+      checked: !elementSkipped,
+      onchange: (e: Event) =>
+        toggleSkip(skipElementKey(d.type, d.id), !(e.target as HTMLInputElement).checked),
+    }),
+    elementSkipped ? " left out of the upload" : " upload this element",
+  );
   return h(
     "td",
-    { class: "el" },
+    { class: `el${elementSkipped ? " skipped" : ""}` },
+    includeElement,
     link,
     d.kind ? h("div", { class: "kind" }, d.kind) : null,
     d.ref ? h("div", {}, h("span", { class: "label" }, "ref "), h("b", {}, d.ref)) : null,
@@ -440,14 +519,33 @@ function renderTable(): HTMLElement {
       : [];
     const tags = [...changes, ...same].sort((a, b) => a.key.localeCompare(b.key));
     const span = Math.max(tags.length, 1);
+    const elementSkipped = state.skips.has(skipElementKey(d.type, d.id));
     tags.forEach((t, i) => {
-      const tr = h("tr", { class: `kind-${t.kind}${i === 0 ? " group-start" : ""}` });
+      const tagKey = skipTagKey(d.type, d.id, t.key);
+      const tagSkipped = elementSkipped || state.skips.has(tagKey);
+      const tr = h("tr", {
+        class: `kind-${t.kind}${i === 0 ? " group-start" : ""}${tagSkipped ? " skipped" : ""}`,
+      });
       if (i === 0) {
         const cell = elementCell(d);
         cell.setAttribute("rowspan", String(span));
         tr.append(cell);
       }
+      const canSkip = t.kind !== "same" && d.action === "modify" && !d.missing;
       tr.append(
+        h(
+          "td",
+          { class: "inc", title: "uncheck to keep the value OSM has now" },
+          canSkip
+            ? h("input", {
+                type: "checkbox",
+                checked: !state.skips.has(tagKey),
+                disabled: elementSkipped,
+                onchange: (e: Event) =>
+                  toggleSkip(tagKey, !(e.target as HTMLInputElement).checked),
+              })
+            : null,
+        ),
         h("td", { class: "key" }, t.key),
         h("td", { class: "k" }, KIND_LABEL[t.kind]),
         h("td", { class: "before" }, t.before ?? ""),
@@ -461,7 +559,7 @@ function renderTable(): HTMLElement {
         "tr",
         { class: "group-start" },
         elementCell(d),
-        h("td", { colSpan: 4, class: "hint" }, "no tag changes"),
+        h("td", { colSpan: 5, class: "hint" }, "no tag changes"),
       );
       tbody.append(tr);
       rows++;
@@ -477,7 +575,7 @@ function renderTable(): HTMLElement {
       h(
         "thead",
         {},
-        h("tr", {}, h("th", {}, "Element"), h("th", {}, "Tag"), h("th", {}, ""), h("th", {}, "Before (OSM now)"), h("th", {}, "After (file)")),
+        h("tr", {}, h("th", {}, "Element"), h("th", { title: "include in the upload" }, "Up"), h("th", {}, "Tag"), h("th", {}, ""), h("th", {}, "Before (OSM now)"), h("th", {}, "After (file)")),
       ),
       tbody,
     ),
@@ -544,10 +642,7 @@ function renderUpload(): HTMLElement | null {
       );
 
   const fileRows = state.files.map((file) => {
-    const keys = new Set(
-      state.diffs.filter((d) => d.changed && d.file === file.name && !d.missing).map(diffKey),
-    );
-    const toSend = file.changes.filter((c) => keys.has(diffKey(c.element)));
+    const toSend = changesToUpload(file.name);
     return h(
       "p",
       {},

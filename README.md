@@ -12,6 +12,18 @@ same elements from the same page.
 - Before uploading, every element is fetched again; if any version moved since the diff, the upload
   is refused.
 
+## Leaving things out
+
+Every change can be opted out before uploading, so that a specific element keeps what OSM has:
+
+- the checkbox next to a tag change keeps OSM's value of that tag on that element only;
+- "upload the member changes" (inside the members block) keeps the current member list;
+- "upload this element" leaves the whole element out;
+- with a tag selected in the summary, the buttons in the filter bar apply that tag to every
+  element currently shown ("Keep OSM's colour on all N shown").
+
+Opted-out rows are dimmed and struck through, and the upload count and the XML sent reflect them.
+
 ## Run
 
 ```bash

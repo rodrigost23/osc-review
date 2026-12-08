@@ -1,5 +1,4 @@
 import type { Action, Change, ElementType, Member, OsmElement } from "./types";
-
 export type TagChangeKind = "added" | "changed" | "removed";
 
 export interface TagChange {
@@ -193,6 +192,45 @@ export function diffElement(change: Change, current?: OsmElement): ElementDiff {
     geometryChanged,
     changed: tags.length > 0 || (members ? !members.same : false) || geometryChanged,
   };
+}
+
+/* ---------- what the user chose NOT to change ---------- */
+
+/** Keys of everything the user opted out of; see the helpers below. */
+export type Skips = Set<string>;
+
+/** Leave the whole element out of the upload. */
+export const skipElementKey = (type: ElementType, id: number): string => `${type}/${id}`;
+/** Keep the OSM value of one tag on one element. */
+export const skipTagKey = (type: ElementType, id: number, tag: string): string =>
+  `${type}/${id}#tag:${tag}`;
+/** Keep the OSM members of one relation. */
+export const skipMembersKey = (type: ElementType, id: number): string =>
+  `${type}/${id}#members`;
+
+/**
+ * The change that would really be uploaded once the user's opt-outs are
+ * applied: skipped tags go back to the value OSM has now (or stay absent), and
+ * skipped members keep the current member list. Null when the whole element
+ * is skipped.
+ */
+export function effectiveChange(
+  change: Change,
+  current: OsmElement | undefined,
+  skips: Skips,
+): Change | null {
+  const el = change.element;
+  if (skips.has(skipElementKey(el.type, el.id))) return null;
+  if (change.action !== "modify" || !current) return change;
+
+  const tags = { ...el.tags };
+  for (const t of diffTags(current.tags, el.tags)) {
+    if (!skips.has(skipTagKey(el.type, el.id, t.key))) continue;
+    if (t.before === undefined) delete tags[t.key];
+    else tags[t.key] = t.before;
+  }
+  const members = skips.has(skipMembersKey(el.type, el.id)) ? current.members : el.members;
+  return { ...change, element: { ...el, tags, members } };
 }
 
 export interface TagSummaryRow {

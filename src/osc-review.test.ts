@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { diffElement, diffMembers, diffTags, summarizeTags } from "./diff";
+import {
+  diffElement,
+  diffMembers,
+  diffTags,
+  effectiveChange,
+  skipElementKey,
+  skipMembersKey,
+  skipTagKey,
+  summarizeTags,
+} from "./diff";
 import { parseOsc } from "./parseOsc";
 import type { OsmElement } from "./types";
 import { buildOsmChange } from "./upload";
@@ -104,6 +113,65 @@ describe("diff", () => {
     expect(summarizeTags([diffElement(change!, current)])).toEqual([
       { key: "interval", added: 0, changed: 1, removed: 0 },
     ]);
+  });
+});
+
+describe("effectiveChange (opt-outs)", () => {
+  const withColour = (): ReturnType<typeof parseOsc>[number] => {
+    const [change] = parseOsc(OSC, "a.osc");
+    change!.element.tags["colour"] = "#030478";
+    return change!;
+  };
+  const cur: OsmElement = { ...current, tags: { ...current.tags, colour: "#E31919" } };
+
+  it("keeps the OSM value of a skipped tag and still changes the others", () => {
+    const eff = effectiveChange(withColour(), cur, new Set([skipTagKey("relation", 1, "colour")]))!;
+    expect(eff.element.tags["colour"]).toBe("#E31919");
+    expect(eff.element.tags["interval"]).toBe("6");
+    expect(diffElement(eff, cur).tags.map((t) => t.key)).toEqual(["interval"]);
+  });
+
+  it("uploads the colour when it was not skipped", () => {
+    const eff = effectiveChange(withColour(), cur, new Set())!;
+    expect(eff.element.tags["colour"]).toBe("#030478");
+  });
+
+  it("skipping a tag that OSM does not have leaves it out", () => {
+    const eff = effectiveChange(
+      withColour(),
+      current, // no colour in OSM
+      new Set([skipTagKey("relation", 1, "colour")]),
+    )!;
+    expect("colour" in eff.element.tags).toBe(false);
+  });
+
+  it("skipping a removal restores the tag", () => {
+    const change = withColour();
+    delete change.element.tags["operator"];
+    const eff = effectiveChange(change, cur, new Set([skipTagKey("relation", 1, "operator")]))!;
+    expect(eff.element.tags["operator"]).toBe("Tijuca");
+  });
+
+  it("skipped members keep the current member list", () => {
+    const change = withColour();
+    change.element.members = [];
+    const eff = effectiveChange(change, cur, new Set([skipMembersKey("relation", 1)]))!;
+    expect(eff.element.members).toEqual(cur.members);
+  });
+
+  it("a skipped element is dropped, and an element with nothing left is unchanged", () => {
+    expect(effectiveChange(withColour(), cur, new Set([skipElementKey("relation", 1)]))).toBeNull();
+    const only = withColour();
+    only.element.tags = { ...cur.tags, interval: "6" };
+    const eff = effectiveChange(only, cur, new Set([skipTagKey("relation", 1, "interval")]))!;
+    expect(diffElement(eff, cur).changed).toBe(false);
+  });
+
+  it("the uploaded XML carries the kept value, not the file's", () => {
+    const eff = effectiveChange(withColour(), cur, new Set([skipTagKey("relation", 1, "colour")]))!;
+    const xml = buildOsmChange([eff], new Map([["relation/1", cur]]), 5);
+    expect(xml).toContain('<tag k="colour" v="#E31919"/>');
+    expect(xml).not.toContain("#030478");
   });
 });
 

@@ -159,6 +159,31 @@ td {
 .kind-changed .after {
   background: var(--mod);
 }
+/* opted out: shown dimmed and struck through, nothing is uploaded for it */
+.diff tr.skipped td:not(.el):not(.inc) {
+  opacity: 0.45;
+}
+.diff tr.skipped .after {
+  text-decoration: line-through;
+}
+.diff td.el.skipped {
+  opacity: 0.6;
+}
+.members.skipped summary {
+  text-decoration: line-through;
+}
+.include-el {
+  display: block;
+  font-size: 0.8rem;
+  margin-bottom: 0.2rem;
+}
+.diff td.inc {
+  text-align: center;
+}
+.bulk {
+  display: inline-flex;
+  gap: 0.5rem;
+}
 .members {
   margin-top: 0.3rem;
   font-size: 0.85rem;
