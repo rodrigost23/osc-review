@@ -80,6 +80,16 @@ const state: State = {
 
 const instance = (): Instance => INSTANCES[state.instanceKey] ?? INSTANCES["production"]!;
 const clientIdKey = (): string => `osc-review:clientId:${instance().site}`;
+
+// Optional, from a git-ignored .env at build time (VITE_OSM_CLIENT_ID and
+// VITE_OSM_DEV_CLIENT_ID). When absent the page asks for the id instead.
+const BUILT_IN_CLIENT_ID: Record<string, string | undefined> = {
+  production: import.meta.env["VITE_OSM_CLIENT_ID"],
+  dev: import.meta.env["VITE_OSM_DEV_CLIENT_ID"],
+};
+const builtInClientId = (): string => BUILT_IN_CLIENT_ID[state.instanceKey]?.trim() ?? "";
+const clientIdValue = (): string =>
+  builtInClientId() || localStorage.getItem(clientIdKey())?.trim() || "";
 const diffKey = (d: { type: string; id: number }): string => `${d.type}/${d.id}`;
 
 /* ---------- loading files ---------- */
@@ -511,24 +521,26 @@ function renderUpload(): HTMLElement | null {
     : h(
         "p",
         {},
-        clientId,
+        builtInClientId() ? null : clientId,
         " ",
         h(
           "button",
           {
             onclick: () => {
-              const id = localStorage.getItem(clientIdKey())?.trim();
+              const id = clientIdValue();
               if (!id) return log("Enter the client id first.");
               void startLogin(inst, id);
             },
           },
           "Log in to OSM",
         ),
-        h(
-          "div",
-          { class: "hint" },
-          `Register an application at ${inst.site}/oauth2/applications with the write_api permission and redirect URI ${location.origin + location.pathname}. The client id is only kept in this browser.`,
-        ),
+        builtInClientId()
+          ? null
+          : h(
+              "div",
+              { class: "hint" },
+              `Register an application at ${inst.site}/oauth2/applications with the write_api permission and redirect URI ${location.origin + location.pathname}. The client id is only kept in this browser.`,
+            ),
       );
 
   const fileRows = state.files.map((file) => {
