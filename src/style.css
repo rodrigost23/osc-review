@@ -9,6 +9,9 @@
   --del: #fde7e7;
   --chg: #fff0c2;
   --mod: #dbe8ff;
+  --add-fg: #1a7f37;
+  --mod-fg: #0b5cd5;
+  --del-fg: #c0261d;
   --bad: #c0261d;
   font-family: system-ui, sans-serif;
 }
@@ -23,6 +26,9 @@
     --del: #432223;
     --chg: #4a3f12;
     --mod: #1f3358;
+    --add-fg: #56d364;
+    --mod-fg: #79b8ff;
+    --del-fg: #ff7b72;
     --bad: #ff7b72;
   }
 }
@@ -108,6 +114,16 @@ td {
 .diff .k {
   text-align: center;
   font-weight: bold;
+  font-size: 1.1rem;
+}
+.kind-added .k {
+  color: var(--add-fg);
+}
+.kind-changed .k {
+  color: var(--mod-fg);
+}
+.kind-removed .k {
+  color: var(--del-fg);
 }
 .diff .before,
 .diff .after {

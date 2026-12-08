@@ -78,6 +78,17 @@ const state: State = {
 
 const instance = (): Instance => INSTANCES[state.instanceKey] ?? INSTANCES["production"]!;
 const clientIdKey = (): string => `osc-review:clientId:${instance().site}`;
+
+// Client ids are public (not secrets). They can be baked in at build time from
+// .env (VITE_OSM_CLIENT_ID / VITE_OSM_DEV_CLIENT_ID); otherwise the page asks.
+const BUILT_IN_CLIENT_ID: Record<string, string | undefined> = {
+  production: import.meta.env["VITE_OSM_CLIENT_ID"],
+  dev: import.meta.env["VITE_OSM_DEV_CLIENT_ID"],
+};
+const clientIdValue = (): string =>
+  BUILT_IN_CLIENT_ID[state.instanceKey]?.trim() ||
+  localStorage.getItem(clientIdKey()) ||
+  "";
 const diffKey = (d: { type: string; id: number }): string => `${d.type}/${d.id}`;
 
 /* ---------- loading files ---------- */
@@ -425,24 +436,26 @@ function renderUpload(): HTMLElement | null {
     : h(
         "p",
         {},
-        clientId,
+        BUILT_IN_CLIENT_ID[state.instanceKey]?.trim() ? null : clientId,
         " ",
         h(
           "button",
           {
             onclick: () => {
-              const id = localStorage.getItem(clientIdKey());
+              const id = clientIdValue();
               if (!id) return log("Enter the client id first.");
               void startLogin(inst, id);
             },
           },
           "Log in to OSM",
         ),
-        h(
-          "div",
-          { class: "hint" },
-          `Register an application at ${inst.site}/oauth2/applications with the write_api permission and redirect URI ${location.origin + location.pathname}`,
-        ),
+        BUILT_IN_CLIENT_ID[state.instanceKey]?.trim()
+          ? null
+          : h(
+              "div",
+              { class: "hint" },
+              `Register an application at ${inst.site}/oauth2/applications with the write_api permission and redirect URI ${location.origin + location.pathname}`,
+            ),
       );
 
   const fileRows = state.files.map((file) => {
