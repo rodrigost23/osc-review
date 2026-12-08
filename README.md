@@ -4,7 +4,10 @@ Open one or more `.osc` files, see a table of exactly what would change in OpenS
 (tags and relation members, compared with the current state of each element), and upload the
 same elements from the same page.
 
-- No server and no map. TypeScript + Vite, runs in the browser.
+- No server and no map. React + TypeScript + Vite (scaffolded with `npm create vite@latest`,
+  react-ts template), runs in the browser. The data logic (`diff.ts`, `osmApi.ts`, `upload.ts`,
+  `parseOsc.ts`) is plain TypeScript with no UI code; the interface is in `App.tsx` and
+  `components/`.
 - The diff is against the **current** OSM version, so a placeholder `version="1"` in the file does
   not matter. Elements that are already identical are hidden.
 - A tag that exists in OSM but not in the file is shown as **removed**, because uploading the file
