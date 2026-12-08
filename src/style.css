@@ -7,7 +7,8 @@
   --panel: #f6f6f8;
   --add: #e3f6e6;
   --del: #fde7e7;
-  --chg: #fff6dd;
+  --chg: #fff0c2;
+  --mod: #dbe8ff;
   --bad: #c0261d;
   font-family: system-ui, sans-serif;
 }
@@ -20,7 +21,8 @@
     --panel: #202025;
     --add: #1d3a24;
     --del: #432223;
-    --chg: #3b3418;
+    --chg: #4a3f12;
+    --mod: #1f3358;
     --bad: #ff7b72;
   }
 }
@@ -113,17 +115,30 @@ td {
   word-break: break-word;
   max-width: 28rem;
 }
+.diff tr.group-start > td,
+.diff tr.group-start > th {
+  border-top: 3px solid var(--fg);
+}
+.diff td.el {
+  border-bottom: 3px solid var(--fg);
+}
+.diff .kind,
+.diff .label {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
 .kind-added .after {
   background: var(--add);
 }
 .kind-removed .before {
   background: var(--del);
 }
+/* changed: amber before, blue after (green means "added") */
 .kind-changed .before {
-  background: var(--del);
+  background: var(--chg);
 }
 .kind-changed .after {
-  background: var(--add);
+  background: var(--mod);
 }
 .badge {
   display: inline-block;

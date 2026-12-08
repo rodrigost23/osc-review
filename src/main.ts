@@ -329,9 +329,9 @@ function elementCell(d: ElementDiff): HTMLTableCellElement {
     "td",
     { class: "el" },
     link,
-    " ",
-    h("b", {}, d.ref ?? ""),
-    h("div", { class: "name" }, d.name ?? ""),
+    d.kind ? h("div", { class: "kind" }, d.kind) : null,
+    d.ref ? h("div", {}, h("span", { class: "label" }, "ref "), h("b", {}, d.ref)) : null,
+    d.name ? h("div", { class: "name" }, d.name) : null,
     ...badges,
   );
 }
@@ -345,7 +345,7 @@ function renderTable(): HTMLElement {
     const tags = d.tags.filter((t) => (!f.key || t.key === f.key) && f.kinds[t.kind]);
     const span = Math.max(tags.length, 1);
     tags.forEach((t, i) => {
-      const tr = h("tr", { class: `kind-${t.kind}` });
+      const tr = h("tr", { class: `kind-${t.kind}${i === 0 ? " group-start" : ""}` });
       if (i === 0) {
         const cell = elementCell(d);
         cell.setAttribute("rowspan", String(span));
@@ -361,7 +361,12 @@ function renderTable(): HTMLElement {
       rows++;
     });
     if (!tags.length) {
-      const tr = h("tr", {}, elementCell(d), h("td", { colSpan: 4, class: "hint" }, "no tag changes"));
+      const tr = h(
+        "tr",
+        { class: "group-start" },
+        elementCell(d),
+        h("td", { colSpan: 4, class: "hint" }, "no tag changes"),
+      );
       tbody.append(tr);
       rows++;
     }

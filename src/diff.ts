@@ -23,6 +23,8 @@ export interface ElementDiff {
   file: string;
   ref?: string;
   name?: string;
+  /** what the element is, e.g. "type=route · route=bus" */
+  kind: string;
   /** version currently in OSM; undefined when it could not be found */
   currentVersion?: number;
   /** modify/delete of something that does not exist (any more) in OSM */
@@ -35,6 +37,14 @@ export interface ElementDiff {
 }
 
 const memberKey = (m: Member): string => `${m.type}/${m.ref}/${m.role}`;
+
+/** A short description of what an element is, from its most telling tags. */
+function kindOf(el: OsmElement): string {
+  return ["type", "route", "route_master", "boundary", "highway", "public_transport"]
+    .filter((k) => el.tags[k] !== undefined)
+    .map((k) => `${k}=${el.tags[k]}`)
+    .join(" · ");
+}
 
 export function diffTags(
   before: Record<string, string>,
@@ -105,6 +115,7 @@ export function diffElement(change: Change, current?: OsmElement): ElementDiff {
     file: change.file,
     ref: shown.tags["ref"] ?? el.tags["ref"],
     name: shown.tags["name"] ?? el.tags["name"],
+    kind: kindOf(shown.tags["type"] ? shown : el),
     currentVersion: current?.version,
   };
 
