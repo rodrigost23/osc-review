@@ -1,10 +1,10 @@
 import "./style.css";
-import type { ElementDiff, TagChangeKind } from "./diff";
+import type { ElementDiff, MemberDiff, TagChangeKind } from "./diff";
 import { diffElement, summarizeTags } from "./diff";
 import { INSTANCES, fetchCurrent } from "./osmApi";
 import type { Instance } from "./osmApi";
 import { parseOsc } from "./parseOsc";
-import type { Change, OsmElement } from "./types";
+import type { Change, Member, OsmElement } from "./types";
 import { elementKey } from "./types";
 import {
   finishLoginIfRedirected,
@@ -317,6 +317,67 @@ const KIND_LABEL: Record<TagChangeKind, string> = {
   removed: "−",
 };
 
+function memberLabel(mb: Member): HTMLElement {
+  return h(
+    "div",
+    { class: "member" },
+    h(
+      "a",
+      {
+        href: `${instance().site}/${mb.type}/${mb.ref}`,
+        target: "_blank",
+        rel: "noreferrer",
+      },
+      `${mb.type} ${mb.ref}`,
+    ),
+    mb.role ? ` (${mb.role})` : " (no role)",
+  );
+}
+
+/** Always says what happens to the members; details expand when they change. */
+function memberBlock(d: ElementDiff, m: MemberDiff): HTMLElement {
+  if (d.action === "create") {
+    return h("div", { class: "members same" }, `members: ${m.afterCount} (new)`);
+  }
+  if (m.same) {
+    return h(
+      "div",
+      { class: "members same" },
+      `members: ${m.afterCount}, unchanged ✓`,
+    );
+  }
+  const parts = [
+    m.added.length ? `+${m.added.length} added` : "",
+    m.removed.length ? `−${m.removed.length} removed` : "",
+    m.reordered ? `${m.moves.length} moved` : "",
+  ].filter(Boolean);
+  const section = (title: string, items: Child[]): Child =>
+    items.length ? h("div", {}, h("b", {}, title), ...items) : null;
+
+  return h(
+    "details",
+    { class: "members changed" },
+    h(
+      "summary",
+      {},
+      `members: ${m.beforeCount} → ${m.afterCount} (${parts.join(", ")})`,
+    ),
+    section("Added", m.added.map(memberLabel)),
+    section("Removed", m.removed.map(memberLabel)),
+    section(
+      "Order changed (position: before → after)",
+      m.moves.slice(0, 50).map((mv) =>
+        h(
+          "div",
+          { class: "member" },
+          `#${mv.position}: ${mv.before.type} ${mv.before.ref} (${mv.before.role || "no role"}) → ${mv.after.type} ${mv.after.ref} (${mv.after.role || "no role"})`,
+        ),
+      ),
+    ),
+    m.moves.length > 50 ? h("div", { class: "hint" }, `…and ${m.moves.length - 50} more`) : null,
+  );
+}
+
 function elementCell(d: ElementDiff): HTMLTableCellElement {
   const link = h(
     "a",
@@ -327,14 +388,7 @@ function elementCell(d: ElementDiff): HTMLTableCellElement {
   const badges: Child[] = [];
   if (d.action !== "modify") badges.push(h("span", { class: "badge" }, d.action));
   if (d.missing) badges.push(h("span", { class: "badge bad" }, "not in OSM"));
-  if (m && !m.same) {
-    const parts = [
-      m.added.length ? `+${m.added.length}` : "",
-      m.removed.length ? `−${m.removed.length}` : "",
-      m.reordered ? "reordered" : "",
-    ].filter(Boolean);
-    badges.push(h("span", { class: "badge warn" }, `members: ${parts.join(" ")}`));
-  }
+  if (m) badges.push(memberBlock(d, m));
   if (d.geometryChanged) badges.push(h("span", { class: "badge warn" }, "geometry"));
   return h(
     "td",

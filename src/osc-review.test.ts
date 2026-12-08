@@ -63,6 +63,10 @@ describe("diff", () => {
     const b = { type: "node", ref: 2, role: "" } as const;
     expect(diffMembers([a, b], [a, b]).same).toBe(true);
     expect(diffMembers([a, b], [b, a]).reordered).toBe(true);
+    const moved = diffMembers([a, b], [b, a]);
+    expect(moved.moves.map((m) => m.position)).toEqual([1, 2]);
+    expect(moved.beforeCount).toBe(2);
+    expect(diffMembers([a, b], [a, b]).moves).toEqual([]);
     const d = diffMembers([a], [a, b]);
     expect(d.added).toEqual([b]);
     expect(d.same).toBe(false);

@@ -156,6 +156,26 @@ td {
 .kind-changed .after {
   background: var(--mod);
 }
+.members {
+  margin-top: 0.3rem;
+  font-size: 0.85rem;
+}
+.members.same {
+  color: var(--add-fg);
+}
+.members.changed {
+  background: var(--chg);
+  border-radius: 4px;
+  padding: 0.2rem 0.4rem;
+}
+.members.changed summary {
+  cursor: pointer;
+  font-weight: bold;
+}
+.member {
+  font-family: monospace;
+  font-size: 0.8rem;
+}
 .badge {
   display: inline-block;
   margin: 0.15rem 0.25rem 0 0;

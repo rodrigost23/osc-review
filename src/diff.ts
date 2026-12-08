@@ -14,6 +14,11 @@ export interface MemberDiff {
   removed: Member[];
   reordered: boolean;
   same: boolean;
+  /** number of members in the OSM version and in the file */
+  beforeCount: number;
+  afterCount: number;
+  /** positions whose member differs (1-based), when the members are the same set */
+  moves: { position: number; before: Member; after: Member }[];
 }
 
 export interface ElementDiff {
@@ -93,11 +98,23 @@ export function diffMembers(before: Member[], after: Member[]): MemberDiff {
   const sameOrder =
     before.length === after.length &&
     before.every((m, i) => after[i] !== undefined && memberKey(m) === memberKey(after[i]!));
+  const moves: MemberDiff["moves"] = [];
+  if (sameSet && !sameOrder) {
+    before.forEach((m, i) => {
+      const a = after[i];
+      if (a && memberKey(m) !== memberKey(a)) {
+        moves.push({ position: i + 1, before: m, after: a });
+      }
+    });
+  }
   return {
     added,
     removed,
     reordered: sameSet && !sameOrder,
     same: sameSet && sameOrder,
+    beforeCount: before.length,
+    afterCount: after.length,
+    moves,
   };
 }
 
