@@ -1,0 +1,117 @@
+import { describe, expect, it } from "vitest";
+import { diffElement, diffMembers, diffTags, summarizeTags } from "./diff";
+import { parseOsc } from "./parseOsc";
+import type { OsmElement } from "./types";
+import { buildOsmChange } from "./upload";
+
+const OSC = `<?xml version='1.0' encoding='UTF-8'?>
+<osmChange version='0.6' generator='gtfstoosm'>
+<modify>
+<relation id="1" version="1">
+<member type="node" ref="10" role="platform"></member>
+<member type="way" ref="20" role=""></member>
+<tag k="interval" v="6"></tag>
+<tag k="network" v="Intersul"></tag>
+<tag k="operator" v="Tijuca"></tag>
+<tag k="ref" v="608"></tag>
+</relation>
+</modify>
+<create>
+<node id="-5" version="1" lat="-22.9" lon="-43.2"><tag k="name" v="A &amp; B"></tag></node>
+</create>
+</osmChange>`;
+
+const current: OsmElement = {
+  type: "relation",
+  id: 1,
+  version: 7,
+  tags: { interval: "10", network: "Intersul", operator: "Tijuca", ref: "608" },
+  members: [
+    { type: "node", ref: 10, role: "platform" },
+    { type: "way", ref: 20, role: "" },
+  ],
+  nodes: [],
+};
+
+describe("parseOsc", () => {
+  it("reads actions, tags and members", () => {
+    const changes = parseOsc(OSC, "a.osc");
+    expect(changes.map((c) => c.action)).toEqual(["modify", "create"]);
+    const rel = changes[0]!.element;
+    expect(rel.tags["interval"]).toBe("6");
+    expect(rel.members).toHaveLength(2);
+    expect(changes[1]!.element.tags["name"]).toBe("A & B");
+    expect(changes[1]!.element.lat).toBe(-22.9);
+  });
+
+  it("rejects invalid XML", () => {
+    expect(() => parseOsc("<osmChange><modify>")).toThrow();
+  });
+});
+
+describe("diff", () => {
+  it("lists only the tags that differ", () => {
+    expect(diffTags({ a: "1", b: "2", c: "3" }, { a: "1", b: "9", d: "4" })).toEqual([
+      { key: "b", kind: "changed", before: "2", after: "9" },
+      { key: "c", kind: "removed", before: "3" },
+      { key: "d", kind: "added", after: "4" },
+    ]);
+  });
+
+  it("detects members added, removed and reordered", () => {
+    const a = { type: "node", ref: 1, role: "" } as const;
+    const b = { type: "node", ref: 2, role: "" } as const;
+    expect(diffMembers([a, b], [a, b]).same).toBe(true);
+    expect(diffMembers([a, b], [b, a]).reordered).toBe(true);
+    const d = diffMembers([a], [a, b]);
+    expect(d.added).toEqual([b]);
+    expect(d.same).toBe(false);
+  });
+
+  it("ignores the placeholder version and untouched tags", () => {
+    const [change] = parseOsc(OSC, "a.osc");
+    const d = diffElement(change!, current);
+    expect(d.tags).toEqual([{ key: "interval", kind: "changed", before: "10", after: "6" }]);
+    expect(d.members?.same).toBe(true);
+    expect(d.changed).toBe(true);
+    expect(d.currentVersion).toBe(7);
+  });
+
+  it("reports an element identical to OSM as unchanged", () => {
+    const [change] = parseOsc(OSC, "a.osc");
+    change!.element.tags = { ...current.tags };
+    expect(diffElement(change!, current).changed).toBe(false);
+  });
+
+  it("flags modify of a missing element", () => {
+    const [change] = parseOsc(OSC, "a.osc");
+    expect(diffElement(change!, undefined).missing).toBe(true);
+  });
+
+  it("summarises per tag key", () => {
+    const [change] = parseOsc(OSC, "a.osc");
+    expect(summarizeTags([diffElement(change!, current)])).toEqual([
+      { key: "interval", added: 0, changed: 1, removed: 0 },
+    ]);
+  });
+});
+
+describe("buildOsmChange", () => {
+  it("uses the current OSM version and the changeset id, and escapes values", () => {
+    const changes = parseOsc(OSC, "a.osc");
+    const xml = buildOsmChange(changes, new Map([["relation/1", current]]), 99);
+    expect(xml).toContain('<relation id="1" version="7" changeset="99">');
+    expect(xml).toContain('<node id="-5" version="1" changeset="99"');
+    expect(xml).toContain('v="A &amp; B"');
+    // everything that gets uploaded is exactly the file's content
+    expect(xml).toContain('<tag k="interval" v="6"/>');
+    expect(xml).toContain('<tag k="operator" v="Tijuca"/>');
+  });
+
+  it("a tag missing from the file is removed by the upload, and the diff says so", () => {
+    const [change] = parseOsc(OSC, "a.osc");
+    delete change!.element.tags["operator"];
+    const d = diffElement(change!, current);
+    expect(d.tags).toContainEqual({ key: "operator", kind: "removed", before: "Tijuca" });
+  });
+});

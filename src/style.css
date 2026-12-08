@@ -1,0 +1,151 @@
+:root {
+  color-scheme: light dark;
+  --bg: #fff;
+  --fg: #1d1d1f;
+  --muted: #6b6b70;
+  --line: #dcdce0;
+  --panel: #f6f6f8;
+  --add: #e3f6e6;
+  --del: #fde7e7;
+  --chg: #fff6dd;
+  --bad: #c0261d;
+  font-family: system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #17171a;
+    --fg: #e8e8ea;
+    --muted: #9a9aa2;
+    --line: #333339;
+    --panel: #202025;
+    --add: #1d3a24;
+    --del: #432223;
+    --chg: #3b3418;
+    --bad: #ff7b72;
+  }
+}
+body {
+  margin: 0 auto;
+  max-width: 1300px;
+  padding: 1rem 1.5rem 4rem;
+  background: var(--bg);
+  color: var(--fg);
+}
+h1 {
+  margin-bottom: 0;
+}
+.hint {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.bad {
+  color: var(--bad);
+}
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.5rem 1rem;
+  margin: 1rem 0;
+}
+.filters {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.drop {
+  display: block;
+  margin: 0.75rem 0;
+  padding: 1.5rem;
+  border: 2px dashed var(--line);
+  border-radius: 8px;
+  text-align: center;
+  cursor: pointer;
+}
+.drop.over {
+  border-color: var(--fg);
+}
+input[type="text"].wide,
+input[type="search"] {
+  min-width: 22rem;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+th,
+td {
+  border: 1px solid var(--line);
+  padding: 0.3rem 0.5rem;
+  text-align: left;
+  vertical-align: top;
+}
+.summary {
+  width: auto;
+}
+.summary tbody tr {
+  cursor: pointer;
+}
+.summary tr.active,
+.summary tbody tr:hover {
+  background: var(--chg);
+}
+.diff td.el {
+  min-width: 15rem;
+  background: var(--panel);
+}
+.diff .name {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.diff .key {
+  font-family: monospace;
+  white-space: nowrap;
+}
+.diff .k {
+  text-align: center;
+  font-weight: bold;
+}
+.diff .before,
+.diff .after {
+  font-family: monospace;
+  word-break: break-word;
+  max-width: 28rem;
+}
+.kind-added .after {
+  background: var(--add);
+}
+.kind-removed .before {
+  background: var(--del);
+}
+.kind-changed .before {
+  background: var(--del);
+}
+.kind-changed .after {
+  background: var(--add);
+}
+.badge {
+  display: inline-block;
+  margin: 0.15rem 0.25rem 0 0;
+  padding: 0 0.4rem;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  background: var(--line);
+}
+.badge.warn {
+  background: var(--chg);
+}
+.badge.bad {
+  background: var(--del);
+  color: var(--bad);
+}
+.loading {
+  font-weight: bold;
+}
+.log {
+  white-space: pre-wrap;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 0.5rem;
+}

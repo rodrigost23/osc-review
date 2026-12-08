@@ -1,0 +1,183 @@
+import type { Action, Change, ElementType, Member, OsmElement } from "./types";
+
+export type TagChangeKind = "added" | "changed" | "removed";
+
+export interface TagChange {
+  key: string;
+  kind: TagChangeKind;
+  before?: string;
+  after?: string;
+}
+
+export interface MemberDiff {
+  added: Member[];
+  removed: Member[];
+  reordered: boolean;
+  same: boolean;
+}
+
+export interface ElementDiff {
+  action: Action;
+  type: ElementType;
+  id: number;
+  file: string;
+  ref?: string;
+  name?: string;
+  /** version currently in OSM; undefined when it could not be found */
+  currentVersion?: number;
+  /** modify/delete of something that does not exist (any more) in OSM */
+  missing: boolean;
+  tags: TagChange[];
+  members?: MemberDiff;
+  geometryChanged: boolean;
+  /** true when uploading this element would change something */
+  changed: boolean;
+}
+
+const memberKey = (m: Member): string => `${m.type}/${m.ref}/${m.role}`;
+
+export function diffTags(
+  before: Record<string, string>,
+  after: Record<string, string>,
+): TagChange[] {
+  const out: TagChange[] = [];
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  for (const key of [...keys].sort()) {
+    const b = before[key];
+    const a = after[key];
+    if (b === undefined && a !== undefined) {
+      out.push({ key, kind: "added", after: a });
+    } else if (b !== undefined && a === undefined) {
+      out.push({ key, kind: "removed", before: b });
+    } else if (b !== a) {
+      out.push({ key, kind: "changed", before: b, after: a });
+    }
+  }
+  return out;
+}
+
+export function diffMembers(before: Member[], after: Member[]): MemberDiff {
+  const counts = new Map<string, number>();
+  for (const m of before) counts.set(memberKey(m), (counts.get(memberKey(m)) ?? 0) + 1);
+
+  const added: Member[] = [];
+  for (const m of after) {
+    const k = memberKey(m);
+    const n = counts.get(k) ?? 0;
+    if (n > 0) counts.set(k, n - 1);
+    else added.push(m);
+  }
+
+  const removed: Member[] = [];
+  const left = new Map(counts);
+  for (const m of before) {
+    const k = memberKey(m);
+    const n = left.get(k) ?? 0;
+    if (n > 0) {
+      removed.push(m);
+      left.set(k, n - 1);
+    }
+  }
+
+  const sameSet = added.length === 0 && removed.length === 0;
+  const sameOrder =
+    before.length === after.length &&
+    before.every((m, i) => after[i] !== undefined && memberKey(m) === memberKey(after[i]!));
+  return {
+    added,
+    removed,
+    reordered: sameSet && !sameOrder,
+    same: sameSet && sameOrder,
+  };
+}
+
+function sameArray<T>(a: T[], b: T[]): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+export function diffElement(change: Change, current?: OsmElement): ElementDiff {
+  const el = change.element;
+  const shown = current && change.action !== "create" ? current : el;
+  const base = {
+    action: change.action,
+    type: el.type,
+    id: el.id,
+    file: change.file,
+    ref: shown.tags["ref"] ?? el.tags["ref"],
+    name: shown.tags["name"] ?? el.tags["name"],
+    currentVersion: current?.version,
+  };
+
+  if (change.action === "create") {
+    return {
+      ...base,
+      missing: false,
+      tags: diffTags({}, el.tags),
+      geometryChanged: false,
+      changed: true,
+    };
+  }
+
+  if (!current) {
+    return {
+      ...base,
+      missing: true,
+      tags: [],
+      geometryChanged: false,
+      changed: true,
+    };
+  }
+
+  if (change.action === "delete") {
+    return {
+      ...base,
+      missing: false,
+      tags: diffTags(current.tags, {}),
+      geometryChanged: false,
+      changed: true,
+    };
+  }
+
+  const tags = diffTags(current.tags, el.tags);
+  const members =
+    el.type === "relation" ? diffMembers(current.members, el.members) : undefined;
+  const geometryChanged =
+    el.type === "way"
+      ? !sameArray(current.nodes, el.nodes)
+      : el.type === "node"
+        ? current.lat !== el.lat || current.lon !== el.lon
+        : false;
+
+  return {
+    ...base,
+    missing: false,
+    tags,
+    members,
+    geometryChanged,
+    changed: tags.length > 0 || (members ? !members.same : false) || geometryChanged,
+  };
+}
+
+export interface TagSummaryRow {
+  key: string;
+  added: number;
+  changed: number;
+  removed: number;
+}
+
+/** How many elements get each tag added / changed / removed. */
+export function summarizeTags(diffs: ElementDiff[]): TagSummaryRow[] {
+  const rows = new Map<string, TagSummaryRow>();
+  for (const d of diffs) {
+    for (const t of d.tags) {
+      const row = rows.get(t.key) ?? { key: t.key, added: 0, changed: 0, removed: 0 };
+      row[t.kind] += 1;
+      rows.set(t.key, row);
+    }
+  }
+  return [...rows.values()].sort(
+    (a, b) =>
+      b.added + b.changed + b.removed - (a.added + a.changed + a.removed) ||
+      a.key.localeCompare(b.key),
+  );
+}
