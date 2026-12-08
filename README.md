@@ -27,7 +27,6 @@ Register an OAuth2 application at `https://www.openstreetmap.org/oauth2/applicat
 (permission `write_api`, non-confidential). OSM only accepts **https** redirect URIs, so use the
 GitHub Pages address of this page as the redirect URI (with the trailing slash).
 
-To skip the prompt, copy `.env.example` to `.env` and set `VITE_OSM_CLIENT_ID` (client ids are
-public, but `.env` is git-ignored; `./deploy.sh` builds locally, so it picks the file up).
-Otherwise paste the client id in the page and log in. Try it first on the dev server (selector at
-the top; register the application there too and set `VITE_OSM_DEV_CLIENT_ID`).
+Paste the client id in the page and log in. It is stored only in your browser (localStorage), never
+in the repository or in the published build. Try it first on the dev server (selector at the top;
+register an application there too).

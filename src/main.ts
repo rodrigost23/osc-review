@@ -51,6 +51,7 @@ interface State {
     key: string;
     search: string;
     showUnchanged: boolean;
+    showAllTags: boolean;
   };
   comment: string;
   source: string;
@@ -69,6 +70,7 @@ const state: State = {
     key: "",
     search: "",
     showUnchanged: false,
+    showAllTags: false,
   },
   comment: localStorage.getItem("osc-review:comment") ?? "",
   source: localStorage.getItem("osc-review:source") ?? "",
@@ -78,17 +80,6 @@ const state: State = {
 
 const instance = (): Instance => INSTANCES[state.instanceKey] ?? INSTANCES["production"]!;
 const clientIdKey = (): string => `osc-review:clientId:${instance().site}`;
-
-// Client ids are public (not secrets). They can be baked in at build time from
-// .env (VITE_OSM_CLIENT_ID / VITE_OSM_DEV_CLIENT_ID); otherwise the page asks.
-const BUILT_IN_CLIENT_ID: Record<string, string | undefined> = {
-  production: import.meta.env["VITE_OSM_CLIENT_ID"],
-  dev: import.meta.env["VITE_OSM_DEV_CLIENT_ID"],
-};
-const clientIdValue = (): string =>
-  BUILT_IN_CLIENT_ID[state.instanceKey]?.trim() ||
-  localStorage.getItem(clientIdKey()) ||
-  "";
 const diffKey = (d: { type: string; id: number }): string => `${d.type}/${d.id}`;
 
 /* ---------- loading files ---------- */
@@ -285,7 +276,20 @@ function renderFilters(): HTMLElement | null {
           render();
         },
       }),
-      " show unchanged",
+      " also list elements identical to OSM",
+    ),
+    h(
+      "label",
+      {},
+      h("input", {
+        type: "checkbox",
+        checked: f.showAllTags,
+        onchange: (e: Event) => {
+          f.showAllTags = (e.target as HTMLInputElement).checked;
+          render();
+        },
+      }),
+      " show all tags (including unchanged)",
     ),
     h("input", {
       type: "search",
@@ -311,10 +315,19 @@ function renderFilters(): HTMLElement | null {
   );
 }
 
-const KIND_LABEL: Record<TagChangeKind, string> = {
+type RowKind = TagChangeKind | "same";
+interface RowTag {
+  key: string;
+  kind: RowKind;
+  before?: string;
+  after?: string;
+}
+
+const KIND_LABEL: Record<RowKind, string> = {
   added: "+",
   changed: "~",
   removed: "−",
+  same: "=",
 };
 
 function memberLabel(mb: Member): HTMLElement {
@@ -407,7 +420,15 @@ function renderTable(): HTMLElement {
   const tbody = h("tbody", {});
   let rows = 0;
   for (const d of diffs) {
-    const tags = d.tags.filter((t) => (!f.key || t.key === f.key) && f.kinds[t.kind]);
+    const changes: RowTag[] = d.tags.filter(
+      (t) => (!f.key || t.key === f.key) && f.kinds[t.kind],
+    );
+    const same: RowTag[] = f.showAllTags
+      ? d.sameTags
+          .filter((t) => !f.key || t.key === f.key)
+          .map((t) => ({ key: t.key, kind: "same", before: t.value, after: t.value }))
+      : [];
+    const tags = [...changes, ...same].sort((a, b) => a.key.localeCompare(b.key));
     const span = Math.max(tags.length, 1);
     tags.forEach((t, i) => {
       const tr = h("tr", { class: `kind-${t.kind}${i === 0 ? " group-start" : ""}` });
@@ -490,26 +511,24 @@ function renderUpload(): HTMLElement | null {
     : h(
         "p",
         {},
-        BUILT_IN_CLIENT_ID[state.instanceKey]?.trim() ? null : clientId,
+        clientId,
         " ",
         h(
           "button",
           {
             onclick: () => {
-              const id = clientIdValue();
+              const id = localStorage.getItem(clientIdKey())?.trim();
               if (!id) return log("Enter the client id first.");
               void startLogin(inst, id);
             },
           },
           "Log in to OSM",
         ),
-        BUILT_IN_CLIENT_ID[state.instanceKey]?.trim()
-          ? null
-          : h(
-              "div",
-              { class: "hint" },
-              `Register an application at ${inst.site}/oauth2/applications with the write_api permission and redirect URI ${location.origin + location.pathname}`,
-            ),
+        h(
+          "div",
+          { class: "hint" },
+          `Register an application at ${inst.site}/oauth2/applications with the write_api permission and redirect URI ${location.origin + location.pathname}. The client id is only kept in this browser.`,
+        ),
       );
 
   const fileRows = state.files.map((file) => {

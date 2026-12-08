@@ -35,6 +35,8 @@ export interface ElementDiff {
   /** modify/delete of something that does not exist (any more) in OSM */
   missing: boolean;
   tags: TagChange[];
+  /** tags that are identical in OSM and in the file */
+  sameTags: { key: string; value: string }[];
   members?: MemberDiff;
   geometryChanged: boolean;
   /** true when uploading this element would change something */
@@ -141,6 +143,7 @@ export function diffElement(change: Change, current?: OsmElement): ElementDiff {
       ...base,
       missing: false,
       tags: diffTags({}, el.tags),
+      sameTags: [],
       geometryChanged: false,
       changed: true,
     };
@@ -151,6 +154,7 @@ export function diffElement(change: Change, current?: OsmElement): ElementDiff {
       ...base,
       missing: true,
       tags: [],
+      sameTags: [],
       geometryChanged: false,
       changed: true,
     };
@@ -161,12 +165,16 @@ export function diffElement(change: Change, current?: OsmElement): ElementDiff {
       ...base,
       missing: false,
       tags: diffTags(current.tags, {}),
+      sameTags: [],
       geometryChanged: false,
       changed: true,
     };
   }
 
   const tags = diffTags(current.tags, el.tags);
+  const sameTags = Object.entries(current.tags)
+    .filter(([k, v]) => el.tags[k] === v)
+    .map(([key, value]) => ({ key, value }));
   const members =
     el.type === "relation" ? diffMembers(current.members, el.members) : undefined;
   const geometryChanged =
@@ -180,6 +188,7 @@ export function diffElement(change: Change, current?: OsmElement): ElementDiff {
     ...base,
     missing: false,
     tags,
+    sameTags,
     members,
     geometryChanged,
     changed: tags.length > 0 || (members ? !members.same : false) || geometryChanged,

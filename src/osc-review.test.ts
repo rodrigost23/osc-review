@@ -81,6 +81,13 @@ describe("diff", () => {
     expect(d.currentVersion).toBe(7);
   });
 
+  it("keeps the tags that are the same on both sides", () => {
+    const [change] = parseOsc(OSC, "a.osc");
+    const d = diffElement(change!, current);
+    expect(d.sameTags.map((t) => t.key).sort()).toEqual(["network", "operator", "ref"]);
+    expect(d.sameTags.find((t) => t.key === "ref")?.value).toBe("608");
+  });
+
   it("reports an element identical to OSM as unchanged", () => {
     const [change] = parseOsc(OSC, "a.osc");
     change!.element.tags = { ...current.tags };
