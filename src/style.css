@@ -302,6 +302,37 @@ td {
 .diff tr.members-row.skipped > td > .members-head {
   opacity: 0.6;
 }
+/* what the file does to the element: a solid label, plus a colored edge */
+.action {
+  display: inline-block;
+  margin-bottom: 0.3rem;
+  padding: 0.1rem 0.6rem;
+  border-radius: 4px;
+  font-size: 0.8rem;
+  font-weight: bold;
+  letter-spacing: 0.05em;
+  color: #fff;
+}
+.action-create.action {
+  background: var(--add-fg);
+}
+.action-modify.action {
+  background: var(--mod-fg);
+}
+.action-delete.action {
+  background: var(--del-fg);
+}
+.diff td.el.action-create {
+  border-left: 6px solid var(--add-fg);
+  background: var(--add);
+}
+.diff td.el.action-modify {
+  border-left: 6px solid var(--mod-fg);
+}
+.diff td.el.action-delete {
+  border-left: 6px solid var(--del-fg);
+  background: var(--del);
+}
 .badge {
   display: inline-block;
   margin: 0.15rem 0.25rem 0 0;

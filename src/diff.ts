@@ -67,6 +67,8 @@ export interface ElementDiff {
   /** nodes: where the file puts it, and where OSM has it when that differs */
   coords?: Coords;
   beforeCoords?: Coords;
+  /** ways: how many nodes OSM has and how many the file has, when the list differs */
+  nodeCounts?: { before: number; after: number };
   geometryChanged: boolean;
   /** true when uploading this element would change something */
   changed: boolean;
@@ -345,6 +347,10 @@ export function diffElement(change: Change, current?: OsmElement): ElementDiff {
     members,
     coords: coordsOf(el),
     beforeCoords: geometryChanged ? coordsOf(current) : undefined,
+    nodeCounts:
+      geometryChanged && el.type === "way"
+        ? { before: current.nodes.length, after: el.nodes.length }
+        : undefined,
     geometryChanged,
     changed: tags.length > 0 || (members ? !members.same : false) || geometryChanged,
   };
@@ -360,6 +366,9 @@ export const skipElementKey = (type: ElementType, id: number): string => `${type
 /** Keep the OSM value of one tag on one element. */
 export const skipTagKey = (type: ElementType, id: number, tag: string): string =>
   `${type}/${id}#tag:${tag}`;
+/** Keep the OSM position of a node, or the OSM node list of a way. */
+export const skipGeometryKey = (type: ElementType, id: number): string =>
+  `${type}/${id}#geometry`;
 /** Keep the OSM members of one relation (all member changes at once). */
 export const skipMembersKey = (type: ElementType, id: number): string =>
   `${type}/${id}#members`;
@@ -397,7 +406,13 @@ export function effectiveChange(
       members = applyMemberSkips(d, (k) => skips.has(skipMemberKey(el.type, el.id, k)));
     }
   }
-  return { ...change, element: { ...el, tags, members } };
+  const out = { ...el, tags, members };
+  if (skips.has(skipGeometryKey(el.type, el.id))) {
+    out.nodes = current.nodes;
+    out.lat = current.lat;
+    out.lon = current.lon;
+  }
+  return { ...change, element: out };
 }
 
 export interface TagSummaryRow {

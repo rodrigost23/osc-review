@@ -1,5 +1,11 @@
 import { memo } from 'react'
-import { skipElementKey, skipMemberKey, skipMembersKey, skipTagKey } from '../diff.ts'
+import {
+  skipElementKey,
+  skipGeometryKey,
+  skipMemberKey,
+  skipMembersKey,
+  skipTagKey,
+} from '../diff.ts'
 import type { Coords, ElementDiff, Skips, TagChangeKind } from '../diff.ts'
 import type { FileNode, Filters } from '../model.ts'
 import { visibleDiffs } from '../model.ts'
@@ -30,6 +36,7 @@ function skipSignature(d: ElementDiff, skips: Skips): string {
   const parts: string[] = []
   if (skips.has(skipElementKey(d.type, d.id))) parts.push('E')
   if (skips.has(skipMembersKey(d.type, d.id))) parts.push('M')
+  if (skips.has(skipGeometryKey(d.type, d.id))) parts.push('G')
   for (const t of d.tags) {
     if (skips.has(skipTagKey(d.type, d.id, t.key))) parts.push(`t:${t.key}`)
   }
@@ -41,7 +48,29 @@ function skipSignature(d: ElementDiff, skips: Skips): string {
   return parts.join('|')
 }
 
+const ACTION_LABEL: Record<ElementDiff['action'], string> = {
+  create: 'NEW',
+  modify: 'MODIFIED',
+  delete: 'DELETED',
+}
+
 const coordsText = (c: Coords) => `${c.lat.toFixed(6)}, ${c.lon.toFixed(6)}`
+
+/** Position of a node, or the size of a way's node list, before and after. */
+function geometryCells(d: ElementDiff, site: string) {
+  if (d.nodeCounts) {
+    return {
+      label: 'nodes',
+      before: `${d.nodeCounts.before} nodes`,
+      after: `${d.nodeCounts.after} nodes`,
+    }
+  }
+  return {
+    label: 'position',
+    before: d.beforeCoords ? <CoordsLink c={d.beforeCoords} site={site} /> : '',
+    after: d.coords ? <CoordsLink c={d.coords} site={site} /> : '',
+  }
+}
 
 function CoordsLink({ c, site }: { c: Coords; site: string }) {
   return (
@@ -82,7 +111,8 @@ function ElementCell({
 }) {
   const elementKey = skipElementKey(d.type, d.id)
   return (
-    <td className={`el${skipped ? ' skipped' : ''}`} rowSpan={rowSpan}>
+    <td className={`el action-${d.action}${skipped ? ' skipped' : ''}`} rowSpan={rowSpan}>
+      <div className={`action action-${d.action}`}>{ACTION_LABEL[d.action]}</div>
       <label className="include-el">
         <input
           type="checkbox"
@@ -102,7 +132,6 @@ function ElementCell({
         </div>
       )}
       {d.name && <div className="name">{d.name}</div>}
-      {d.action !== 'modify' && <span className="badge">{d.action}</span>}
       {d.missing && <span className="badge bad">not in OSM</span>}
       {d.members && (
         <div className={`members ${d.members.same || d.action === 'create' ? 'same' : 'changed'}`}>
@@ -113,17 +142,11 @@ function ElementCell({
               : `members: ${d.members.beforeCount} → ${d.members.afterCount}, changes below ↓`}
         </div>
       )}
-      {d.coords && (
+      {d.coords && !d.geometryChanged && (
         <div className="coords">
-          {d.beforeCoords && (
-            <>
-              <CoordsLink c={d.beforeCoords} site={site} /> →{' '}
-            </>
-          )}
           <CoordsLink c={d.coords} site={site} />
         </div>
       )}
-      {d.geometryChanged && <span className="badge warn">geometry</span>}
     </td>
   )
 }
@@ -172,6 +195,40 @@ const ElementRows = memo(
         />
       ) : null
 
+    // a changed position / node list is a row of its own, next to the tags
+    const geo = d.geometryChanged && d.action === 'modify' && !d.missing ? geometryCells(d, site) : null
+    const geoKey = skipGeometryKey(d.type, d.id)
+    const geoSkipped = elementSkipped || skips.has(geoKey)
+    const geoRow = geo ? (
+      <tr
+        key="#geometry"
+        className={`kind-changed row-geometry${!tags.length ? ' group-start' : ''}${geoSkipped ? ' skipped' : ''}`}
+      >
+        {!tags.length && cell(1)}
+        <td className="inc" title="uncheck to keep the position OSM has now">
+          <input
+            type="checkbox"
+            checked={!skips.has(geoKey)}
+            disabled={elementSkipped}
+            onChange={(e) => onToggle(geoKey, !e.target.checked)}
+          />
+        </td>
+        <td className="key">{geo.label}</td>
+        <td className="k">~</td>
+        <td className="before">{geo.before}</td>
+        <td className="after">{geo.after}</td>
+      </tr>
+    ) : null
+
+    if (!tags.length && geoRow) {
+      return (
+        <tbody>
+          {geoRow}
+          {membersRow}
+        </tbody>
+      )
+    }
+
     if (!tags.length) {
       return (
         <tbody>
@@ -197,7 +254,7 @@ const ElementRows = memo(
               key={t.key}
               className={`kind-${t.kind}${i === 0 ? ' group-start' : ''}${skipped ? ' skipped' : ''}`}
             >
-              {i === 0 && cell(tags.length)}
+              {i === 0 && cell(tags.length + (geoRow ? 1 : 0))}
               <td className="inc" title="uncheck to keep the value OSM has now">
                 {canSkip && (
                   <input
@@ -215,6 +272,7 @@ const ElementRows = memo(
             </tr>
           )
         })}
+        {geoRow}
         {membersRow}
       </tbody>
     )

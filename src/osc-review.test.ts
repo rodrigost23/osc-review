@@ -5,13 +5,14 @@ import {
   diffTags,
   effectiveChange,
   skipElementKey,
+  skipGeometryKey,
   skipMemberKey,
   skipMembersKey,
   skipTagKey,
   summarizeTags,
 } from "./diff";
 import { parseOsc } from "./parseOsc";
-import type { OsmElement } from "./types";
+import type { Change, OsmElement } from "./types";
 import { buildOsmChange } from "./upload";
 
 const OSC = `<?xml version='1.0' encoding='UTF-8'?>
@@ -269,6 +270,50 @@ describe("effectiveChange (opt-outs)", () => {
     const xml = buildOsmChange([eff], new Map([["relation/1", cur]]), 5);
     expect(xml).toContain('<tag k="colour" v="#E31919"/>');
     expect(xml).not.toContain("#030478");
+  });
+
+  describe("geometry", () => {
+    const osmNode: OsmElement = {
+      type: "node", id: 7, version: 2, tags: { name: "A" }, members: [], nodes: [], lat: 1, lon: 2,
+    };
+    const moved = (tags = osmNode.tags): Change => ({
+      action: "modify",
+      file: "f.osc",
+      element: { ...osmNode, tags, lat: 1.5, lon: 2.5 },
+    });
+    const osmWay: OsmElement = {
+      type: "way", id: 8, version: 1, tags: {}, members: [], nodes: [1, 2, 3],
+    };
+    const reshaped = (): Change => ({
+      action: "modify",
+      file: "f.osc",
+      element: { ...osmWay, nodes: [1, 2, 3, 4] },
+    });
+
+    it("keeps OSM's position for a node when the move is unchecked", () => {
+      const eff = effectiveChange(moved({ name: "B" }), osmNode, new Set([skipGeometryKey("node", 7)]))!;
+      expect([eff.element.lat, eff.element.lon]).toEqual([1, 2]);
+      expect(eff.element.tags).toEqual({ name: "B" });
+    });
+
+    it("keeps OSM's node list for a way", () => {
+      const eff = effectiveChange(reshaped(), osmWay, new Set([skipGeometryKey("way", 8)]))!;
+      expect(eff.element.nodes).toEqual([1, 2, 3]);
+    });
+
+    it("a move that is the only change leaves nothing to upload once unchecked", () => {
+      const eff = effectiveChange(moved(), osmNode, new Set([skipGeometryKey("node", 7)]))!;
+      expect(diffElement(eff, osmNode).changed).toBe(false);
+    });
+
+    it("the position is uploaded when it is not unchecked", () => {
+      const eff = effectiveChange(moved(), osmNode, new Set())!;
+      expect(eff.element.lat).toBe(1.5);
+    });
+
+    it("the diff of a way says how many nodes change", () => {
+      expect(diffElement(reshaped(), osmWay).nodeCounts).toEqual({ before: 3, after: 4 });
+    });
   });
 });
 
