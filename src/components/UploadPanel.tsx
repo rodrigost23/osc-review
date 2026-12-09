@@ -1,10 +1,16 @@
-import { useMemo, useReducer, useState } from 'react'
+import { useEffect, useMemo, useReducer, useState } from 'react'
 import type { Skips } from '../diff.ts'
 import { changesToUpload } from '../model.ts'
 import type { LoadedFile } from '../model.ts'
 import type { Instance } from '../osmApi.ts'
 import type { Change, OsmElement } from '../types.ts'
-import { getToken, logout, startLogin, uploadChanges } from '../upload.ts'
+import {
+  fetchRecentComments,
+  getToken,
+  logout,
+  startLogin,
+  uploadChanges,
+} from '../upload.ts'
 
 // Optional, from a git-ignored .env at build time (VITE_OSM_CLIENT_ID and
 // VITE_OSM_DEV_CLIENT_ID). When absent the page asks for the id instead.
@@ -39,6 +45,8 @@ export function UploadPanel({
   const [source, setSource] = useState(() => localStorage.getItem('osc-review:source') ?? '')
   const [busy, setBusy] = useState(false)
   const [, refreshAuth] = useReducer((n: number) => n + 1, 0)
+  const [recent, setRecent] = useState<string[]>([])
+  const [recentError, setRecentError] = useState('')
 
   const clientIdStorageKey = `osc-review:clientId:${instance.site}`
   const [typedClientId, setTypedClientId] = useState(
@@ -46,6 +54,24 @@ export function UploadPanel({
   )
   const builtIn = BUILT_IN_CLIENT_ID[instanceKey]?.trim() ?? ''
   const token = getToken(instance)
+
+  // the comments used before, read from OSM once logged in
+  useEffect(() => {
+    if (!token) return
+    let cancelled = false
+    fetchRecentComments(instance, token)
+      .then((list) => {
+        if (cancelled) return
+        setRecent(list)
+        setRecentError('')
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setRecentError(`Could not load your recent comments: ${(e as Error).message}`)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [instance, token])
 
   const toSend = useMemo(
     () => files.map((f) => ({ file: f, changes: changesToUpload(f, current, skips) })),
@@ -130,12 +156,25 @@ export function UploadPanel({
           type="text"
           className="wide"
           placeholder="changeset comment (required)"
+          list="recent-comments"
           value={comment}
           onChange={(e) => {
             setComment(e.target.value)
             localStorage.setItem('osc-review:comment', e.target.value)
           }}
         />
+        <datalist id="recent-comments">
+          {recent.map((c) => (
+            <option key={c} value={c} />
+          ))}
+        </datalist>
+        {recentError ? (
+          <div className="hint bad">{recentError}</div>
+        ) : (
+          token && recent.length > 0 && (
+            <div className="hint">{recent.length} of your recent comments: click the box to pick one</div>
+          )
+        )}
       </p>
       <p>
         <input

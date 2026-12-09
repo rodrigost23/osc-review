@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   diffElement,
   diffMembers,
@@ -13,7 +13,8 @@ import {
 } from "./diff";
 import { parseOsc } from "./parseOsc";
 import type { Change, OsmElement } from "./types";
-import { buildOsmChange } from "./upload";
+import { buildOsmChange, commentsFromChangesets, fetchRecentComments } from "./upload";
+import { INSTANCES } from "./osmApi";
 
 const OSC = `<?xml version='1.0' encoding='UTF-8'?>
 <osmChange version='0.6' generator='gtfstoosm'>
@@ -314,6 +315,38 @@ describe("effectiveChange (opt-outs)", () => {
     it("the diff of a way says how many nodes change", () => {
       expect(diffElement(reshaped(), osmWay).nodeCounts).toEqual({ before: 3, after: 4 });
     });
+  });
+});
+
+describe("commentsFromChangesets", () => {
+  it("lists the comments newest first, without repeats or empty ones", () => {
+    const xml = `<osm>
+      <changeset id="3"><tag k="comment" v=" Fix stops "/></changeset>
+      <changeset id="2"><tag k="comment" v="Route 11"/><tag k="source" v="survey"/></changeset>
+      <changeset id="1"><tag k="comment" v="Route 11"/></changeset>
+      <changeset id="0"><tag k="created_by" v="JOSM"/></changeset>
+    </osm>`;
+    expect(commentsFromChangesets(xml)).toEqual(["Fix stops", "Route 11"]);
+  });
+});
+
+describe("fetchRecentComments", () => {
+  it("reads the user id, then the user's changesets", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      urls.push(url);
+      const body = url.endsWith("/user/details")
+        ? `<osm><user id="42" display_name="x"/></osm>`
+        : `<osm><changeset id="9"><tag k="comment" v="Hello"/></changeset></osm>`;
+      return new Response(body, { status: 200 });
+    });
+    const list = await fetchRecentComments(INSTANCES["production"]!, "tok");
+    expect(list).toEqual(["Hello"]);
+    expect(urls).toEqual([
+      "https://api.openstreetmap.org/api/0.6/user/details",
+      "https://api.openstreetmap.org/api/0.6/changesets?user=42&limit=100",
+    ]);
+    vi.unstubAllGlobals();
   });
 });
 

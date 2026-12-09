@@ -158,6 +158,33 @@ async function api(
   return text;
 }
 
+/** The `comment` of each changeset in an OSM changesets list, newest first, without repeats. */
+export function commentsFromChangesets(xml: string): string[] {
+  const doc = new DOMParser().parseFromString(xml, "text/xml");
+  const out: string[] = [];
+  for (const cs of Array.from(doc.querySelectorAll("changeset"))) {
+    const comment = cs.querySelector('tag[k="comment"]')?.getAttribute("v")?.trim();
+    if (comment && !out.includes(comment)) out.push(comment);
+  }
+  return out;
+}
+
+/**
+ * The changeset comments of the logged-in user, from OSM itself so they follow
+ * the account and not the browser. OSM lists at most 100 changesets per request.
+ */
+export async function fetchRecentComments(instance: Instance, token: string, limit = 100): Promise<string[]> {
+  const details = await api(instance, token, "GET", "user/details");
+  const userId = new DOMParser()
+    .parseFromString(details, "text/xml")
+    .querySelector("user")
+    ?.getAttribute("id");
+  if (!userId) throw new Error("could not read your user id from OSM");
+  const res = await fetch(`${instance.api}/api/0.6/changesets?user=${userId}&limit=${limit}`);
+  if (!res.ok) throw new Error(`changesets: ${res.status}`);
+  return commentsFromChangesets(await res.text());
+}
+
 export class StaleError extends Error {}
 
 /**
