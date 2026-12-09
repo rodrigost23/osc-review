@@ -302,6 +302,13 @@ td {
 .diff tr.members-row.skipped > td > .members-head {
   opacity: 0.6;
 }
+/* a moved node / reshaped way sits among the tags but is not one */
+.diff tr.row-geometry > td:not(.el) {
+  border-top: 2px dashed var(--muted);
+}
+.diff td.geo-label {
+  font-size: 0.85rem;
+}
 /* what the file does to the element: a solid label, plus a colored edge */
 .action {
   display: inline-block;

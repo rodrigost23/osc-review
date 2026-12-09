@@ -60,13 +60,13 @@ const coordsText = (c: Coords) => `${c.lat.toFixed(6)}, ${c.lon.toFixed(6)}`
 function geometryCells(d: ElementDiff, site: string) {
   if (d.nodeCounts) {
     return {
-      label: 'nodes',
+      label: 'way geometry (node list)',
       before: `${d.nodeCounts.before} nodes`,
       after: `${d.nodeCounts.after} nodes`,
     }
   }
   return {
-    label: 'position',
+    label: 'node moved',
     before: d.beforeCoords ? <CoordsLink c={d.beforeCoords} site={site} /> : '',
     after: d.coords ? <CoordsLink c={d.coords} site={site} /> : '',
   }
@@ -213,8 +213,10 @@ const ElementRows = memo(
             onChange={(e) => onToggle(geoKey, !e.target.checked)}
           />
         </td>
-        <td className="key">{geo.label}</td>
-        <td className="k">~</td>
+        <td className="geo-label" colSpan={2}>
+          <span className="badge warn">{geo.label}</span>
+          <span className="hint"> not a tag</span>
+        </td>
         <td className="before">{geo.before}</td>
         <td className="after">{geo.after}</td>
       </tr>
