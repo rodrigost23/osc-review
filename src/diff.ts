@@ -82,7 +82,7 @@ const coordsOf = (el: OsmElement): Coords | undefined =>
     : undefined;
 
 /** A short description of what an element is, from its most telling tags. */
-function kindOf(el: OsmElement): string {
+export function kindOf(el: OsmElement): string {
   return ["type", "route", "route_master", "boundary", "highway", "public_transport"]
     .filter((k) => el.tags[k] !== undefined)
     .map((k) => `${k}=${el.tags[k]}`)

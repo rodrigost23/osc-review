@@ -111,6 +111,7 @@ describe('App', () => {
     )
     render(<App />)
     dropOsc(ROLE_OSC)
+    fireEvent.click(await screen.findByRole('button', { name: /members: 3 → 3/ }))
 
     const before = await screen.findByText('platform_entry_only')
     const row = before.closest('tr')!
@@ -129,16 +130,19 @@ describe('App', () => {
     expect(row.className).toContain('skipped')
   })
 
-  it('folds the whole member list away and back, keeping the choices', async () => {
+  it('starts with the member list folded, and folding keeps the choices', async () => {
     vi.stubGlobal(
       'fetch',
       async () => new Response(JSON.stringify(ROLE_CURRENT), { status: 200 }),
     )
     render(<App />)
     dropOsc(ROLE_OSC)
-    await screen.findByText('platform_entry_only')
 
-    const fold = screen.getByRole('button', { name: /members: 3 → 3/ })
+    const fold = await screen.findByRole('button', { name: /members: 3 → 3/ })
+    expect(fold.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText('platform_entry_only')).toBeNull()
+
+    fireEvent.click(fold)
     expect(fold.getAttribute('aria-expanded')).toBe('true')
 
     // opt the role change out, then fold the list
@@ -148,13 +152,60 @@ describe('App', () => {
 
     expect(fold.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByText('platform_entry_only')).toBeNull()
-    // the header still says what the relation does, and the upload still reflects the opt-out
+    // the summary still says what the relation does, and the upload still reflects the opt-out
     expect(screen.getByRole('button', { name: /members: 3 → 3/ })).toBeTruthy()
     expect(screen.getByText(/1 elements to upload/)).toBeTruthy()
 
     fireEvent.click(fold)
     const again = screen.getByText('platform_entry_only').closest('tr')!
     expect((again.querySelector('td.inc input') as HTMLInputElement).checked).toBe(false)
+  })
+
+  it('loads from OSM the names of members the file does not carry', async () => {
+    const fetched: string[] = []
+    vi.stubGlobal('fetch', async (url: string) => {
+      fetched.push(url)
+      const body = url.includes('nodes=10')
+        ? {
+            elements: [
+              {
+                type: 'node',
+                id: 10,
+                version: 3,
+                lat: -22.9,
+                lon: -43.2,
+                tags: { name: 'Ernesto de Souza', highway: 'bus_stop' },
+              },
+            ],
+          }
+        : ROLE_CURRENT
+      return new Response(JSON.stringify(body), { status: 200 })
+    })
+    render(<App />)
+    dropOsc(ROLE_OSC)
+    fireEvent.click(await screen.findByRole('button', { name: /members: 3 → 3/ }))
+
+    fireEvent.click(screen.getByRole('button', { name: /Load the name and position of 1 members/ }))
+    expect(await screen.findByText(/Ernesto de Souza · highway=bus_stop/)).toBeTruthy()
+    expect(fetched.some((u) => u.includes('nodes.json?nodes=10'))).toBe(true)
+    // nothing left to load in this list
+    expect(screen.queryByRole('button', { name: /Load the name/ })).toBeNull()
+  })
+
+  it('says so when OSM does not have a member', async () => {
+    vi.stubGlobal(
+      'fetch',
+      async (url: string) =>
+        new Response(JSON.stringify(url.includes('nodes=10') ? { elements: [] } : ROLE_CURRENT), {
+          status: 200,
+        }),
+    )
+    render(<App />)
+    dropOsc(ROLE_OSC)
+    fireEvent.click(await screen.findByRole('button', { name: /members: 3 → 3/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Load the name and position of 1 members/ }))
+
+    expect(await screen.findByText('not found in OSM')).toBeTruthy()
   })
 
   it('shows where a new node is', async () => {

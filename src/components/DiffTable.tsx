@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, useState } from 'react'
 import {
   skipElementKey,
   skipGeometryKey,
@@ -9,10 +9,19 @@ import {
 import type { Coords, ElementDiff, Skips, TagChangeKind } from '../diff.ts'
 import type { FileNode, Filters } from '../model.ts'
 import { visibleDiffs } from '../model.ts'
-import { MembersSection } from './MembersSection.tsx'
+import type { ElementType, OsmElement } from '../types.ts'
+import { MembersSection, memberSummary } from './MembersSection.tsx'
 
 /** Columns of the table: element, up, tag, marker, before, after. */
 const COLUMNS = 6
+
+/**
+ * The current OSM state of the given elements; the ones OSM does not have are
+ * left out of the map.
+ */
+export type LoadMembers = (
+  wanted: { type: ElementType; id: number }[],
+) => Promise<Map<string, OsmElement>>
 
 type RowKind = TagChangeKind | 'same'
 interface RowTag {
@@ -94,22 +103,36 @@ interface RowsProps {
   site: string
   skips: Skips
   onToggle: Toggle
+  loadMembers: LoadMembers
 }
 
 function ElementCell({
   d,
   site,
   skipped,
+  skips,
   onToggle,
   rowSpan,
+  listed,
+  open,
+  onToggleOpen,
 }: {
   d: ElementDiff
   site: string
   skipped: boolean
+  skips: Skips
   onToggle: Toggle
   rowSpan: number
+  /** the member list can be opened below the tags */
+  listed: boolean
+  open: boolean
+  onToggleOpen: () => void
 }) {
   const elementKey = skipElementKey(d.type, d.id)
+  const members = d.members
+  const editable = d.action === 'modify' && !d.missing
+  const masterKey = skipMembersKey(d.type, d.id)
+  const masterSkipped = skips.has(masterKey)
   return (
     <td className={`el action-${d.action}${skipped ? ' skipped' : ''}`} rowSpan={rowSpan}>
       <div className={`action action-${d.action}`}>{ACTION_LABEL[d.action]}</div>
@@ -133,13 +156,34 @@ function ElementCell({
       )}
       {d.name && <div className="name">{d.name}</div>}
       {d.missing && <span className="badge bad">not in OSM</span>}
-      {d.members && (
-        <div className={`members ${d.members.same || d.action === 'create' ? 'same' : 'changed'}`}>
-          {d.action === 'create'
-            ? `members: ${d.members.afterCount} (new)`
-            : d.members.same
-              ? `members: ${d.members.afterCount}, unchanged ✓`
-              : `members: ${d.members.beforeCount} → ${d.members.afterCount}, changes below ↓`}
+      {members && (
+        <div className="members-cell">
+          {listed ? (
+            <button
+              type="button"
+              className={`members ${members.same || d.action === 'create' ? 'same' : 'changed'} members-toggle`}
+              aria-expanded={open}
+              title={open ? 'collapse the member list' : 'expand the member list'}
+              onClick={onToggleOpen}
+            >
+              {open ? '▾' : '▸'} {memberSummary(d, members)}
+            </button>
+          ) : (
+            <div className={`members ${members.same || d.action === 'create' ? 'same' : 'changed'}`}>
+              {memberSummary(d, members)}
+            </div>
+          )}
+          {editable && !members.same && (
+            <label className="include-el">
+              <input
+                type="checkbox"
+                checked={!masterSkipped}
+                disabled={skipped && !masterSkipped}
+                onChange={(e) => onToggle(masterKey, !e.target.checked)}
+              />
+              {masterSkipped ? ' keep all the members OSM has' : ' upload the member changes'}
+            </label>
+          )}
         </div>
       )}
       {d.coords && !d.geometryChanged && (
@@ -162,7 +206,14 @@ const ElementRows = memo(
     site,
     skips,
     onToggle,
+    loadMembers,
   }: RowsProps) {
+    // the member list starts folded; what OSM says about the members is kept here
+    const [open, setOpen] = useState(false)
+    const [osm, setOsm] = useState<Map<string, OsmElement | null>>(() => new Map())
+    const [fetching, setFetching] = useState(false)
+    const [fetchError, setFetchError] = useState('')
+
     const changes: RowTag[] = d.tags.filter((t) => (!filterKey || t.key === filterKey) && kinds[t.kind])
     const same: RowTag[] = showAllTags
       ? d.sameTags
@@ -171,27 +222,70 @@ const ElementRows = memo(
       : []
     const tags = [...changes, ...same].sort((a, b) => a.key.localeCompare(b.key))
     const elementSkipped = skips.has(skipElementKey(d.type, d.id))
+
+    // changed members get their own full-width list under the tags, when opened
+    const listed = !!d.members && (!d.members.same || showAllMembers)
+    // members on screen that the file does not carry and that were not fetched yet
+    const missing = new Map<string, { type: ElementType; id: number }>()
+    if (listed && d.members) {
+      for (const r of d.members.rows) {
+        if (r.kind === 'same' && !showAllMembers) continue
+        const { type, ref } = r.member
+        const key = `${type}/${ref}`
+        if (ref > 0 && !fileNodes.has(key) && !osm.has(key)) missing.set(key, { type, id: ref })
+      }
+    }
+
+    async function download() {
+      const wanted = [...missing.values()]
+      setFetching(true)
+      setFetchError('')
+      try {
+        const found = await loadMembers(wanted)
+        setOsm((prev) => {
+          const next = new Map(prev)
+          for (const w of wanted) {
+            const key = `${w.type}/${w.id}`
+            next.set(key, found.get(key) ?? null)
+          }
+          return next
+        })
+      } catch (e) {
+        setFetchError(`Could not load the members from OSM: ${(e as Error).message}`)
+      } finally {
+        setFetching(false)
+      }
+    }
+
     const cell = (span: number) => (
       <ElementCell
         d={d}
         site={site}
         skipped={elementSkipped}
+        skips={skips}
         onToggle={onToggle}
         rowSpan={span}
+        listed={listed}
+        open={open}
+        onToggleOpen={() => setOpen(!open)}
       />
     )
-    // changed members get their own full-width section under the tags
     const membersRow =
-      d.members && (!d.members.same || showAllMembers) ? (
+      listed && open && d.members ? (
         <MembersSection
           d={d}
           m={d.members}
           site={site}
           skips={skips}
           fileNodes={fileNodes}
+          osm={osm}
           showAll={showAllMembers}
           colSpan={COLUMNS}
           onToggle={onToggle}
+          pending={missing.size}
+          fetching={fetching}
+          fetchError={fetchError}
+          onDownload={() => void download()}
         />
       ) : null
 
@@ -288,6 +382,7 @@ const ElementRows = memo(
     prev.fileNodes === next.fileNodes &&
     prev.site === next.site &&
     prev.onToggle === next.onToggle &&
+    prev.loadMembers === next.loadMembers &&
     skipSignature(prev.d, prev.skips) === skipSignature(next.d, next.skips),
 )
 
@@ -298,9 +393,10 @@ interface Props {
   skips: Skips
   fileNodes: Map<string, FileNode>
   onToggle: Toggle
+  loadMembers: LoadMembers
 }
 
-export function DiffTable({ diffs, filters, site, skips, fileNodes, onToggle }: Props) {
+export function DiffTable({ diffs, filters, site, skips, fileNodes, onToggle, loadMembers }: Props) {
   const shown = visibleDiffs(diffs, filters)
   return (
     <div>
@@ -328,6 +424,7 @@ export function DiffTable({ diffs, filters, site, skips, fileNodes, onToggle }: 
             site={site}
             skips={skips}
             onToggle={onToggle}
+            loadMembers={loadMembers}
           />
         ))}
       </table>

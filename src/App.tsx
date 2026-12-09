@@ -11,7 +11,7 @@ import type { Filters as FilterState, LoadedFile } from './model.ts'
 import { INSTANCES, fetchCurrent } from './osmApi.ts'
 import type { Instance } from './osmApi.ts'
 import { parseOsc } from './parseOsc.ts'
-import type { OsmElement } from './types.ts'
+import type { ElementType, OsmElement } from './types.ts'
 import { elementKey } from './types.ts'
 import { finishLoginIfRedirected } from './upload.ts'
 
@@ -113,6 +113,12 @@ export default function App() {
     })
   }, [])
 
+  /** the current OSM state of some elements, for the member lists */
+  const loadMembers = useCallback(
+    (wanted: { type: ElementType; id: number }[]) => fetchCurrent(instance, wanted),
+    [instance],
+  )
+
   const visible = useMemo(() => visibleDiffs(diffs, filters), [diffs, filters])
   const fileNodes = useMemo(() => buildFileNodes(files), [files])
   const hasDiff = diffs.length > 0
@@ -146,6 +152,7 @@ export default function App() {
           skips={skips}
           fileNodes={fileNodes}
           onToggle={toggleSkip}
+          loadMembers={loadMembers}
         />
       )}
       {hasDiff && (

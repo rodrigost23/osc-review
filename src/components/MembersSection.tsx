@@ -1,7 +1,7 @@
-import { useState } from 'react'
-import { skipMemberKey, skipMembersKey } from '../diff.ts'
+import { kindOf, skipMemberKey, skipMembersKey } from '../diff.ts'
 import type { ElementDiff, MemberDiff, MemberRow, Skips } from '../diff.ts'
 import type { FileNode } from '../model.ts'
+import type { OsmElement } from '../types.ts'
 
 interface Props {
   d: ElementDiff
@@ -10,10 +10,17 @@ interface Props {
   skips: Skips
   /** nodes the loaded files carry, to show where new stops are */
   fileNodes: Map<string, FileNode>
+  /** what OSM says about members the file does not carry; null when OSM does not have them */
+  osm: Map<string, OsmElement | null>
   showAll: boolean
   /** how many columns the table has */
   colSpan: number
   onToggle: (key: string, skip: boolean) => void
+  /** members of this list that have not been fetched from OSM yet */
+  pending: number
+  fetching: boolean
+  fetchError: string
+  onDownload: () => void
 }
 
 const MARK: Record<MemberRow['kind'], string> = {
@@ -36,6 +43,20 @@ const CLASS: Record<MemberRow['kind'], string> = {
 
 const coords = (c: { lat: number; lon: number }) => `${c.lat.toFixed(6)}, ${c.lon.toFixed(6)}`
 
+/** The one-line summary of a relation's members, e.g. "members: 5 → 7 (1 role, 2 added)". */
+export function memberSummary(d: ElementDiff, m: MemberDiff): string {
+  if (d.action === 'create') return `members: ${m.afterCount} (new)`
+  if (m.same) return `members: ${m.afterCount}, unchanged ✓`
+  const c = m.counts
+  const parts = [
+    c.role ? `${c.role} role` : '',
+    c.moved ? `${c.moved} moved` : '',
+    c.added ? `+${c.added} added` : '',
+    c.removed ? `−${c.removed} removed` : '',
+  ].filter(Boolean)
+  return `members: ${m.beforeCount} → ${m.afterCount}${parts.length ? ` (${parts.join(', ')})` : ''}`
+}
+
 function Role({ role, shown }: { role?: string; shown: boolean }) {
   if (!shown) return null
   return role ? <>{role}</> : <span className="hint">(no role)</span>
@@ -46,17 +67,50 @@ function position(r: MemberRow): string {
   return `#${r.after}`
 }
 
+/** Name, ref, kind and (for a node) position of an element fetched from OSM. */
+function OsmInfo({ el, site }: { el: OsmElement; site: string }) {
+  const text = [el.tags['name'], el.tags['ref'] && `ref ${el.tags['ref']}`, kindOf(el)]
+    .filter(Boolean)
+    .join(' · ')
+  const pos =
+    el.type === 'node' && el.lat !== undefined && el.lon !== undefined
+      ? { lat: el.lat, lon: el.lon }
+      : undefined
+  return (
+    <div className="hint">
+      {text}
+      {pos && (
+        <>
+          {text ? ' · ' : ''}
+          <a
+            href={`${site}/?mlat=${pos.lat}&mlon=${pos.lon}#map=19/${pos.lat}/${pos.lon}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {coords(pos)}
+          </a>
+        </>
+      )}
+    </div>
+  )
+}
+
 function MemberCell({
   r,
   site,
   fileNodes,
+  osm,
 }: {
   r: MemberRow
   site: string
   fileNodes: Map<string, FileNode>
+  osm: Map<string, OsmElement | null>
 }) {
   const { type, ref } = r.member
-  const inFile = fileNodes.get(`${type}/${ref}`)
+  const key = `${type}/${ref}`
+  const inFile = fileNodes.get(key)
+  // undefined: not asked for; null: asked, and OSM does not have it
+  const fetched = inFile ? undefined : osm.get(key)
   return (
     <td className="member">
       {ref > 0 ? (
@@ -80,28 +134,33 @@ function MemberCell({
           </a>
         </div>
       )}
+      {fetched && <OsmInfo el={fetched} site={site} />}
+      {fetched === null && <div className="hint">not found in OSM</div>}
       {r.kind === 'moved-out' && <div className="hint">moves to #{r.after}</div>}
       {r.kind === 'moved-in' && <div className="hint">moved from #{r.before}</div>}
     </td>
   )
 }
 
-/** Full-width list of what happens to the members of one relation. */
-export function MembersSection({ d, m, site, skips, fileNodes, showAll, colSpan, onToggle }: Props) {
-  // the whole list can be folded away; the header with its summary stays
-  const [open, setOpen] = useState(true)
-  const editable = d.action === 'modify' && !d.missing
-  const masterKey = skipMembersKey(d.type, d.id)
-  const masterSkipped = skips.has(masterKey)
+/** The member list of a relation, shown under its tags when opened. */
+export function MembersSection({
+  d,
+  m,
+  site,
+  skips,
+  fileNodes,
+  osm,
+  showAll,
+  colSpan,
+  onToggle,
+  pending,
+  fetching,
+  fetchError,
+  onDownload,
+}: Props) {
+  const masterSkipped = skips.has(skipMembersKey(d.type, d.id))
   const dimmed = masterSkipped || skips.has(`${d.type}/${d.id}`)
-
-  const c = m.counts
-  const parts = [
-    c.role ? `${c.role} role` : '',
-    c.moved ? `${c.moved} moved` : '',
-    c.added ? `+${c.added} added` : '',
-    c.removed ? `−${c.removed} removed` : '',
-  ].filter(Boolean)
+  const editable = d.action === 'modify' && !d.missing
 
   // collapse runs of unchanged members into one line unless asked to show all
   const lines: ({ row: MemberRow } | { unchanged: number })[] = []
@@ -118,40 +177,28 @@ export function MembersSection({ d, m, site, skips, fileNodes, showAll, colSpan,
   return (
     <tr className={`members-row${dimmed ? ' skipped' : ''}`}>
       <td colSpan={colSpan}>
-        <div className="members-head">
-          <button
-            type="button"
-            className="fold"
-            aria-expanded={open}
-            title={open ? 'collapse the member list' : 'expand the member list'}
-            onClick={() => setOpen(!open)}
-          >
-            <span aria-hidden="true">{open ? '▾' : '▸'}</span>{' '}
-            <b>
-              members: {m.beforeCount} → {m.afterCount}
-              {parts.length > 0 && ` (${parts.join(', ')})`}
-            </b>
-          </button>
-          {editable && !m.same && (
-            <label className="include-el">
-              <input
-                type="checkbox"
-                checked={!masterSkipped}
-                disabled={dimmed && !masterSkipped}
-                onChange={(e) => onToggle(masterKey, !e.target.checked)}
-              />
-              {masterSkipped ? ' keep all the members OSM has' : ' upload the member changes'}
-            </label>
-          )}
-        </div>
-        {open && (
+        {fetchError && <p className="hint bad">{fetchError}</p>}
         <table className="member-table">
           <thead>
             <tr>
               <th title="include in the upload">Up</th>
               <th>#</th>
               <th></th>
-              <th>Member</th>
+              <th>
+                Member
+                {(pending > 0 || fetching) && (
+                  <button
+                    type="button"
+                    className="dl"
+                    disabled={fetching}
+                    aria-label={`Load the name and position of ${pending} members from OSM`}
+                    title="load from OSM the name, ref and position of the members the file does not carry"
+                    onClick={onDownload}
+                  >
+                    {fetching ? '…' : `⬇ ${pending}`}
+                  </button>
+                )}
+              </th>
               <th>Role before</th>
               <th>Role after</th>
             </tr>
@@ -188,7 +235,7 @@ export function MembersSection({ d, m, site, skips, fileNodes, showAll, colSpan,
                   </td>
                   <td className="pos">{position(r)}</td>
                   <td className="k">{MARK[r.kind]}</td>
-                  <MemberCell r={r} site={site} fileNodes={fileNodes} />
+                  <MemberCell r={r} site={site} fileNodes={fileNodes} osm={osm} />
                   <td className="before">
                     <Role role={r.beforeRole} shown={r.before !== undefined} />
                   </td>
@@ -200,7 +247,6 @@ export function MembersSection({ d, m, site, skips, fileNodes, showAll, colSpan,
             })}
           </tbody>
         </table>
-        )}
       </td>
     </tr>
   )

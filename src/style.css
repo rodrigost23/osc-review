@@ -196,9 +196,23 @@ td {
   border-radius: 4px;
   padding: 0.2rem 0.4rem;
 }
-.members.changed summary {
+/* the member summary in the relation's cell is the button that opens the list */
+.members-toggle {
+  display: block;
+  font-family: inherit;
+  text-align: left;
+  color: inherit;
+  background: none;
+  border: 0;
   cursor: pointer;
-  font-weight: bold;
+}
+.members-toggle:hover {
+  text-decoration: underline;
+}
+.dl {
+  font-size: 0.75rem;
+  margin-left: 0.4rem;
+  cursor: pointer;
 }
 .member {
   font-family: monospace;
@@ -213,28 +227,6 @@ td {
 .diff tr.members-row > td {
   background: var(--panel);
   border-bottom: 3px solid var(--fg);
-}
-.members-head {
-  display: flex;
-  gap: 1rem;
-  align-items: baseline;
-  margin-bottom: 0.3rem;
-}
-.members-head .include-el {
-  margin: 0;
-}
-/* the header is a button that folds the member list */
-.members-head .fold {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-  text-align: left;
-}
-.members-head .fold:hover {
-  text-decoration: underline;
 }
 .member-table {
   width: auto;
@@ -298,9 +290,6 @@ td {
 .member-table tr.skipped .after,
 .member-table tr.skipped .member {
   text-decoration: line-through;
-}
-.diff tr.members-row.skipped > td > .members-head {
-  opacity: 0.6;
 }
 /* a moved node / reshaped way sits among the tags but is not one */
 .diff tr.row-geometry > td:not(.el) {
