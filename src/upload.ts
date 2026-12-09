@@ -5,7 +5,8 @@ import { elementKey } from "./types";
 
 /* ---------- OAuth2 (authorization code + PKCE) ---------- */
 
-const SCOPE = "write_api";
+// read_prefs: needed by user/details, to know the id of the logged-in user
+const SCOPE = "write_api read_prefs";
 
 function b64url(bytes: ArrayBuffer | Uint8Array): string {
   const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
