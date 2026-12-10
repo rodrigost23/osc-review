@@ -65,6 +65,26 @@ const ACTION_LABEL: Record<ElementDiff['action'], string> = {
 
 const coordsText = (c: Coords) => `${c.lat.toFixed(6)}, ${c.lon.toFixed(6)}`
 
+/** `colour` and `*:colour` (e.g. `network:colour`) hold a colour: show a swatch for them. */
+const isColourTag = (key: string) => key === 'colour' || key.endsWith(':colour')
+
+/** Whether the browser reads the value as a colour; a bad value gets no swatch. */
+function isCssColour(value: string): boolean {
+  if (typeof CSS !== 'undefined' && CSS.supports) return CSS.supports('color', value)
+  return /^#[0-9a-f]{3,8}$/i.test(value)
+}
+
+/** A tag's value, with a small colour square in front of it when the tag is a colour. */
+function tagValue(key: string, value: string | undefined) {
+  if (!value || !isColourTag(key) || !isCssColour(value)) return value ?? ''
+  return (
+    <>
+      <span className="swatch" style={{ backgroundColor: value }} aria-hidden="true" />
+      {value}
+    </>
+  )
+}
+
 /** Position of a node, or the size of a way's node list, before and after. */
 function geometryCells(d: ElementDiff, site: string) {
   if (d.nodeCounts) {
@@ -363,8 +383,8 @@ const ElementRows = memo(
               </td>
               <td className="key">{t.key}</td>
               <td className="k">{KIND_LABEL[t.kind]}</td>
-              <td className="before">{t.before ?? ''}</td>
-              <td className="after">{t.after ?? ''}</td>
+              <td className="before">{tagValue(t.key, t.before)}</td>
+              <td className="after">{tagValue(t.key, t.after)}</td>
             </tr>
           )
         })}

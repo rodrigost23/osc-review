@@ -134,6 +134,15 @@ td {
   word-break: break-word;
   max-width: 28rem;
 }
+.swatch {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 0.4em;
+  vertical-align: -0.1em;
+  border: 1px solid var(--muted);
+  border-radius: 2px;
+}
 .diff tr.group-start > td,
 .diff tr.group-start > th {
   border-top: 3px solid var(--fg);
