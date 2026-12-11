@@ -377,6 +377,24 @@ export const skipMemberKey = (type: ElementType, id: number, changeKey: string):
   `${type}/${id}#m:${changeKey}`;
 
 /**
+ * Once every changed tag of a modified element is skipped, and nothing else of
+ * it (geometry, members) is still going up, the element itself is skipped too.
+ * Adds to `next` in place.
+ */
+export function autoSkipElements(next: Skips, diffs: ElementDiff[]): void {
+  for (const d of diffs) {
+    if (d.action !== "modify" || d.missing) continue;
+    const elKey = skipElementKey(d.type, d.id);
+    if (next.has(elKey)) continue;
+    if (d.tags.length === 0) continue;
+    if (!d.tags.every((t) => next.has(skipTagKey(d.type, d.id, t.key)))) continue;
+    if (d.geometryChanged && !next.has(skipGeometryKey(d.type, d.id))) continue;
+    if (d.members && !d.members.same && !next.has(skipMembersKey(d.type, d.id))) continue;
+    next.add(elKey);
+  }
+}
+
+/**
  * The change that would really be uploaded once the user's opt-outs are
  * applied: skipped tags go back to the value OSM has now (or stay absent), and
  * skipped members keep the current member list. Null when the whole element

@@ -4,7 +4,7 @@ import { DiffTable } from './components/DiffTable.tsx'
 import { Filters } from './components/Filters.tsx'
 import { Summary } from './components/Summary.tsx'
 import { UploadPanel } from './components/UploadPanel.tsx'
-import { diffElement } from './diff.ts'
+import { autoSkipElements, diffElement } from './diff.ts'
 import type { ElementDiff } from './diff.ts'
 import { buildFileNodes, initialFilters, visibleDiffs } from './model.ts'
 import type { Filters as FilterState, LoadedFile } from './model.ts'
@@ -93,25 +93,33 @@ export default function App() {
       .catch((e: unknown) => log(`Login error: ${(e as Error).message}`))
   }, [log])
 
-  const toggleSkip = useCallback((key: string, skip: boolean) => {
-    setSkips((prev) => {
-      const next = new Set(prev)
-      if (skip) next.add(key)
-      else next.delete(key)
-      return next
-    })
-  }, [])
+  const toggleSkip = useCallback(
+    (key: string, skip: boolean) => {
+      setSkips((prev) => {
+        const next = new Set(prev)
+        if (skip) next.add(key)
+        else next.delete(key)
+        if (skip) autoSkipElements(next, diffs)
+        return next
+      })
+    },
+    [diffs],
+  )
 
-  const skipMany = useCallback((keys: string[], skip: boolean) => {
-    setSkips((prev) => {
-      const next = new Set(prev)
-      for (const k of keys) {
-        if (skip) next.add(k)
-        else next.delete(k)
-      }
-      return next
-    })
-  }, [])
+  const skipMany = useCallback(
+    (keys: string[], skip: boolean) => {
+      setSkips((prev) => {
+        const next = new Set(prev)
+        for (const k of keys) {
+          if (skip) next.add(k)
+          else next.delete(k)
+        }
+        if (skip) autoSkipElements(next, diffs)
+        return next
+      })
+    },
+    [diffs],
+  )
 
   /** the current OSM state of some elements, for the member lists */
   const loadMembers = useCallback(
